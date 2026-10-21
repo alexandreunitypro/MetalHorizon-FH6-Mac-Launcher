@@ -8,7 +8,7 @@ CX="/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/lib64/apple_gpt
 ver() { defaults read "$1/D3DMetal.framework/Resources/Info.plist" CFBundleShortVersionString 2>/dev/null || echo "?"; }
 echo "== D3DMetal.framework versions"
 for d in "$G4/external" "$CX/external" "$ENGINE/lib64/apple_gptk/external"; do [ -d "$d" ] && echo "  $(ver "$d")  $d"; done
-find / -maxdepth 7 -name "D3DMetal.framework" -type d 2>/dev/null | grep -v "^/System" | while read -r f; do
+find /Applications "$HOME/Applications" "$HOME/Library/Application Support" "$HOME/.codex" -maxdepth 8 -name "D3DMetal.framework" -type d 2>/dev/null | while read -r f; do
     echo "  $(defaults read "$f/Resources/Info.plist" CFBundleShortVersionString 2>/dev/null)  $f"; done | sort -u | head -12
 echo "== GPTK4 folder"
 (cd "$G4" 2>/dev/null && find . -maxdepth 4 \( -name "*.dll" -o -name "*.so" -o -name "*.dylib" -o -name "*.framework" \) | head -30)
