@@ -54,6 +54,10 @@ def main():
     ap.add_argument("--workdir", default=None, help="where the fake game folder goes (default: a new temp dir)")
     ap.add_argument("--keep", action="store_true", help="keep the work directory")
     ap.add_argument("--log", default=None, help="also write the combined output here")
+    ap.add_argument("--dyld-library-path", default=None,
+                    help="DYLD_LIBRARY_PATH for Wine (macOS). Needed because macOS strips DYLD_* variables "
+                         "when a system binary such as /usr/bin/python3 starts, so an exported value never "
+                         "reaches Wine. Default on macOS: <wine root>/lib, next to bin/wine.")
     ap.add_argument("--prefix", default=None,
                     help="WINEPREFIX to use (default: a throw-away one inside the work directory, so your "
                          "game prefix is never touched)")
@@ -77,6 +81,12 @@ def main():
     env = dict(os.environ)
     env["WINE_DLL_FILE_MAP"] = f"{fd}:{nt_path}"
     env.setdefault("WINEDEBUG", "err+all")
+    dyld = args.dyld_library_path
+    if dyld is None and sys.platform == "darwin":
+        dyld = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(args.wine))), "lib")
+    if dyld:
+        env["DYLD_LIBRARY_PATH"] = dyld
+        print(f"# DYLD_LIBRARY_PATH={dyld}")
     env["WINEPREFIX"] = os.path.abspath(args.prefix or os.path.join(workdir, "prefix"))
     print(f"# fd-kind={args.fd_kind} fd={fd} fd-path={fd_path} image-bytes={len(data)}")
     print(f"# WINE_DLL_FILE_MAP={env['WINE_DLL_FILE_MAP']}")
