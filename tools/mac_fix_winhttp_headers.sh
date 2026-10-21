@@ -1,18 +1,20 @@
 #!/bin/bash
 # Fix for the "Cloud save synchronization failed" box (found with tools/httpprobe).
-# Cause: WinHttpQueryHeaders(WINHTTP_QUERY_RAW_HEADERS_CRLF, buffer=NULL) -- the "how big?" call that libHttpClient
-# (PlayFab, Xbox services) makes first -- fails with GetLastError() == 0 on this Wine. Windows says
-# ERROR_INSUFFICIENT_BUFFER (122) and puts the needed size in *buflen. libHttpClient treats anything but 122 as a
-# hard error, drops the HTTP call at HEADERS_AVAILABLE and returns E_FAIL (0x80004005): the PlayFab login never
-# completes, the save SDK reports 0x80004005, and the game shows the Game Saves box (even for "offline" mode).
-# What this does, in order, stopping at the first problem:
-#   1. back up dlls/winhttp/request.c, the engine's winhttp.dll and the prefix's winhttp.dll
-#   2. in WinHttpQueryHeaders: remember the caller's buffer size; after query_headers() fails, if the needed size grew
-#      past it and no error was set, set ERROR_INSUFFICIENT_BUFFER (what Windows does)
-#   3. rebuild winhttp.dll, install it in the engine AND in the prefix (the game loads the prefix copy)
-#   4. run tools/httpprobe and print the verdict (wanted: err=122 on every "size query" line)
-# If request.c does not look as expected nothing is changed and the function is copied to the clipboard.
-# Undo: tools/mac_fix_winhttp_headers.sh --undo
+# Cause: libHttpClient (PlayFab, Xbox services) first asks WinHttpQueryHeaders(WINHTTP_QUERY_RAW_HEADERS_CRLF, buffer=NULL)
+# "how big?". Windows answers FALSE with GetLastError() == ERROR_INSUFFICIENT_BUFFER (122) and the size in *buflen.
+# On this Wine the probe saw FALSE with GetLastError() == 0. libHttpClient treats anything but 122 as fatal, drops the
+# HTTP call at HEADERS_AVAILABLE and returns E_FAIL (0x80004005): the PlayFab login never completes, the save SDK
+# reports 0x80004005 and the game shows the Game Saves box (even for "offline" mode).
+#
+# The source's WinHttpQueryHeaders ends with `SetLastError( ret ); return !ret;`, which cannot give "FALSE + error 0",
+# so the installed winhttp.dll may simply not match the source. This script therefore goes in three steps:
+#   A. run tools/httpprobe against the DLL that is installed now                       (the "before" picture)
+#   B. rebuild winhttp.dll from the UNMODIFIED source, install it (engine + prefix), probe again
+#        -> if the size query now gives err=122, the old DLL was stale: done, nothing else is changed
+#   C. only if B did not fix it: patch WinHttpQueryHeaders (report ERROR_INSUFFICIENT_BUFFER when the caller's buffer
+#        was too small), rebuild, install, probe again
+# Backups: request.c, the engine's winhttp.dll and the prefix's winhttp.dll (.pre-qh.bak). Undo: --undo
+# If request.c does not look as expected nothing is patched and the function is copied to the clipboard.
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="${WORK:-/Users/alexandre/Documents/Codex/2026-10-19/goal-reprend-son-travail-on-invente/work}"
@@ -25,20 +27,73 @@ EDLL="$ENGINE/lib/wine/x86_64-windows/winhttp.dll"
 PDLL="$PFX/drive_c/windows/system32/winhttp.dll"
 CXLIB="/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/lib64"
 mkdir -p "$REPO/out"; exec > >(tee "$REPO/out/fix-winhttp.log") 2>&1
+REPORT="$REPO/out/fix-winhttp-report.txt"; : > "$REPORT"
+note() { echo "$@"; echo "$@" >> "$REPORT"; }
 
 if [ "${1:-}" = "--undo" ]; then
-    for f in "$F" "$EDLL" "$PDLL"; do [ -f "$f.pre-qh.bak" ] && cp "$f.pre-qh.bak" "$f" && echo "restored $(basename "$f") ($f)"; done
+    for f in "$F" "$EDLL" "$PDLL"; do [ -f "$f.pre-qh.bak" ] && cp "$f.pre-qh.bak" "$f" && echo "restored $f"; done
     exit 0
 fi
-
 [ -f "$F" ] || { echo "STOP: $F not found"; exit 1; }
 
-echo "== backups"
-for f in "$F" "$EDLL" "$PDLL"; do
-    [ -f "$f" ] && { [ -f "$f.pre-qh.bak" ] || cp "$f" "$f.pre-qh.bak"; echo "saved $f"; }
-done
+info() { for f in "$@"; do [ -f "$f" ] && note "   $(stat -f %z "$f") octets  md5 $(md5 -q "$f")  $(basename "$(dirname "$f")")/$(basename "$f")"; done; }
 
-echo "== edit WinHttpQueryHeaders"
+run_probe() {   # $1 = label ; prints the key lines, returns 0 when the size query gives err=122 everywhere
+    local label="$1" log="$REPO/out/httpprobe-$1.log" i PID
+    export CX_ROOT="$ENGINE" WINEPREFIX="$PFX" WINEDEBUG="err+all" DYLD_LIBRARY_PATH="$ENGINE/lib:$CXLIB"
+    "$ENGINE/bin/wineserver" -k 2>/dev/null
+    "$ENGINE/bin/wine" "$REPO/tools/httpprobe/httpprobe.exe" > "$log" 2>/dev/null &
+    PID=$!
+    for i in $(seq 120); do kill -0 "$PID" 2>/dev/null || break; sleep 1; done
+    kill "$PID" 2>/dev/null
+    "$ENGINE/bin/wineserver" -k 2>/dev/null
+    note "-- sonde ($label)"
+    { grep "winhttp.dll loaded\|\[sync\]\|SUMMARY" "$log"; grep -m6 "\[callback\]" "$log"; } | cut -c1-200 | while IFS= read -r l; do note "   $l"; done
+    local good bad
+    good=$(grep -c "\[callback\] RAW_HEADERS_CRLF null-buffer: ok=0 err=122" "$log")
+    bad=$(grep -c "\[callback\] RAW_HEADERS_CRLF null-buffer: ok=[01] err=\(0\|[1-9][0-9][0-9][0-9]*\) " "$log")
+    [ "$good" -ge 1 ] && [ "$bad" -eq 0 ]
+}
+
+build_install() {   # rebuilds winhttp.dll from the current request.c and installs it in the engine and the prefix
+    export SDKROOT="${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path)}"
+    if ! command -v x86_64-w64-mingw32-gcc >/dev/null; then
+        CC=$(find "$WORK" /opt/homebrew /usr/local /opt -maxdepth 6 \( -name x86_64-w64-mingw32-gcc -o -name x86_64-w64-mingw32-clang \) \( -type f -o -type l \) 2>/dev/null | head -1)
+        [ -n "$CC" ] || { echo "STOP: no mingw cross compiler"; return 1; }
+        mkdir -p "$REPO/out/cross-bin"; ln -sf "$CC" "$REPO/out/cross-bin/x86_64-w64-mingw32-gcc"
+        export PATH="$REPO/out/cross-bin:$(dirname "$CC"):$PATH"
+    fi
+    touch "$F"
+    make -C "$BUILD" dlls/winhttp/x86_64-windows/winhttp.dll > "$REPO/out/fix-winhttp-make.log" 2>&1 \
+        || { echo "STOP: build failed"; grep -m6 -E "error|Error|No rule" "$REPO/out/fix-winhttp-make.log"; return 1; }
+    local built="$BUILD/dlls/winhttp/x86_64-windows/winhttp.dll"
+    [ -f "$built" ] || built="$(find "$BUILD/dlls/winhttp" -name winhttp.dll -path '*x86_64-windows*' | head -1)"
+    [ -n "$built" ] && [ -f "$built" ] || { echo "STOP: built winhttp.dll not found"; return 1; }
+    tail -1 "$REPO/out/fix-winhttp-make.log" | cut -c1-160
+    cp "$built" "$EDLL" && note "   installe: $EDLL"
+    if [ -f "$PDLL" ]; then cp "$built" "$PDLL" && note "   installe: $PDLL"; fi
+    return 0
+}
+
+note "== sauvegardes"
+for f in "$F" "$EDLL" "$PDLL"; do [ -f "$f" ] && { [ -f "$f.pre-qh.bak" ] || cp "$f" "$f.pre-qh.bak"; echo "ok $f"; }; done
+note "DLL au depart (moteur, prefix, copie de secours):"
+info "$EDLL" "$PDLL" "$EDLL.pre-qh.bak"
+
+note "== A. avant: la DLL installee maintenant"
+if run_probe avant; then note "== deja bon avant toute modification (rien a corriger ici)"; pbcopy < "$REPORT"; echo "== RAPPORT COPIE : colle-le dans le chat (Cmd+V)"; exit 0; fi
+
+note "== B. recompilation SANS modification"
+cp "$F.pre-qh.bak" "$F" 2>/dev/null   # source exactly as found
+build_install || { pbcopy < "$REPORT"; exit 1; }
+info "$EDLL"
+if cmp -s "$EDLL" "$EDLL.pre-qh.bak"; then note "   la DLL recompilee est IDENTIQUE a l'ancienne (la DLL n'etait pas perimee)"; fi
+if run_probe recompile; then
+    note "== VERDICT: CORRIGE par simple recompilation (l'ancienne DLL ne correspondait pas a la source)"
+    pbcopy < "$REPORT"; echo "== RAPPORT COPIE : colle-le dans le chat (Cmd+V)"; exit 0
+fi
+
+note "== C. correctif dans WinHttpQueryHeaders"
 python3 - "$F" "$REPO/out/winhttp-querydump.txt" <<'PY'
 import re, sys
 path, dump = sys.argv[1:3]
@@ -62,61 +117,35 @@ if end is None: fail("end of function not found")
 call = next((i for i in range(brace, end) if re.search(r"\b\w+\s*=\s*query_headers\s*\(", lines[i])), None)
 if call is None: fail("call to query_headers not found")
 var = re.search(r"\b(\w+)\s*=\s*query_headers\s*\(", lines[call]).group(1)
-ret = next((i for i in range(end, call, -1) if re.match(r"\s*return\s+%s\s*;" % re.escape(var), lines[i])), None)
-if ret is None: fail("final 'return %s;' not found" % var)
 if "buflen" not in "\n".join(lines[start:brace]): fail("parameter 'buflen' not found in the prototype")
-fix = [
+comment = [
     "    /* Windows reports ERROR_INSUFFICIENT_BUFFER (122) when the buffer was too small (or NULL) and puts the needed",
     "     * size in *buflen; callers such as libHttpClient test for exactly that and fail the request otherwise. */",
-    "    if (!%s && buflen && *buflen > in_len && GetLastError() == ERROR_SUCCESS) SetLastError( ERROR_INSUFFICIENT_BUFFER );" % var,
 ]
-lines[ret:ret] = fix                       # later line first, so the earlier index stays valid
+setl = next((i for i in range(call + 1, end) if re.search(r"SetLastError\s*\(\s*%s\s*\)" % re.escape(var), lines[i])), None)
+if setl is not None:        # style: query_headers returns an error code, the wrapper does SetLastError( ret ); return !ret;
+    at = setl
+    fix = comment + ["    if (%s && buflen && *buflen > in_len) %s = ERROR_INSUFFICIENT_BUFFER;" % (var, var)]
+    style = "error-code"
+else:                        # style: query_headers returns a BOOL
+    at = next((i for i in range(end, call, -1) if re.match(r"\s*return\s+%s\s*;" % re.escape(var), lines[i])), None)
+    if at is None: fail("neither SetLastError( %s ) nor 'return %s;' found after the call" % (var, var))
+    fix = comment + ["    if (!%s && buflen && *buflen > in_len && GetLastError() == ERROR_SUCCESS) SetLastError( ERROR_INSUFFICIENT_BUFFER );" % var]
+    style = "bool"
+lines[at:at] = fix                        # later line first, so the earlier index stays valid
 lines[brace + 1:brace + 1] = ["    DWORD in_len = buflen ? *buflen : 0;"]
 open(path, "w").write("\n".join(lines))
-print("patched: variable '%s', function lines %d-%d" % (var, start + 1, end + 2))
+print("patched (%s style): variable '%s', function lines %d-%d" % (style, var, start + 1, end + 2))
 PY
 rc=$?
 if [ $rc -eq 3 ]; then
-    [ -f "$REPO/out/winhttp-querydump.txt" ] && pbcopy < "$REPO/out/winhttp-querydump.txt" && echo "== TEXTE COPIE : colle-le dans le chat (Cmd+V)"
-    exit 1
+    [ -f "$REPO/out/winhttp-querydump.txt" ] && cp "$REPO/out/winhttp-querydump.txt" "$REPORT.dump" && { cat "$REPORT" "$REPORT.dump" | pbcopy; }
+    echo "== TEXTE COPIE : colle-le dans le chat (Cmd+V)"; exit 1
 fi
 [ $rc -eq 0 ] || { echo "STOP: edit failed"; exit 1; }
-grep -n -B1 -A1 "ERROR_INSUFFICIENT_BUFFER (122)" "$F" | cut -c1-170
-
-echo "== build tools"
-export SDKROOT="${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path)}"
-if ! command -v x86_64-w64-mingw32-gcc >/dev/null; then
-    CC=$(find "$WORK" /opt/homebrew /usr/local /opt -maxdepth 6 \( -name x86_64-w64-mingw32-gcc -o -name x86_64-w64-mingw32-clang \) \( -type f -o -type l \) 2>/dev/null | head -1)
-    [ -n "$CC" ] || { echo "STOP: no mingw cross compiler"; exit 1; }
-    mkdir -p "$REPO/out/cross-bin"; ln -sf "$CC" "$REPO/out/cross-bin/x86_64-w64-mingw32-gcc"
-    export PATH="$REPO/out/cross-bin:$(dirname "$CC"):$PATH"; echo "using $CC"
-fi
-echo "== build winhttp.dll"
-touch "$F"
-make -C "$BUILD" dlls/winhttp/x86_64-windows/winhttp.dll > "$REPO/out/fix-winhttp-make.log" 2>&1 \
-    || { echo "STOP: build failed"; grep -m6 -E "error|Error" "$REPO/out/fix-winhttp-make.log"; echo "restoring the source"; cp "$F.pre-qh.bak" "$F"; exit 1; }
-BUILT="$BUILD/dlls/winhttp/x86_64-windows/winhttp.dll"
-[ -f "$BUILT" ] || BUILT="$(find "$BUILD/dlls/winhttp" -name winhttp.dll -path '*x86_64-windows*' | head -1)"
-[ -n "$BUILT" ] && [ -f "$BUILT" ] || { echo "STOP: built winhttp.dll not found"; exit 1; }
-tail -2 "$REPO/out/fix-winhttp-make.log" | cut -c1-160
-if cmp -s "$BUILT" "$EDLL.pre-qh.bak" 2>/dev/null; then echo "STOP: the built DLL is identical to the old one (nothing was recompiled)"; exit 1; fi
-cp "$BUILT" "$EDLL" && echo "installed $EDLL ($(stat -f %z "$EDLL") bytes)"
-if [ -f "$PDLL" ]; then cp "$BUILT" "$PDLL" && echo "installed $PDLL"; else echo "note: no winhttp.dll in the prefix (the engine copy is used)"; fi
-
-echo "== verdict: tools/httpprobe (no game, no credentials)"
-export CX_ROOT="$ENGINE" WINEPREFIX="$PFX" WINEDEBUG="err+all" DYLD_LIBRARY_PATH="$ENGINE/lib:$CXLIB"
-"$ENGINE/bin/wineserver" -k 2>/dev/null
-"$ENGINE/bin/wine" "$REPO/tools/httpprobe/httpprobe.exe" > "$REPO/out/httpprobe.log" 2>/dev/null &
-PID=$!
-for i in $(seq 120); do kill -0 "$PID" 2>/dev/null || break; sleep 1; done
-kill "$PID" 2>/dev/null
-grep "size query\|RESULT\|SUMMARY" "$REPO/out/httpprobe.log" | cut -c1-170
-"$ENGINE/bin/wineserver" -k 2>/dev/null
-if grep -q "size query: ok=0 err=122" "$REPO/out/httpprobe.log" && ! grep -q "size query: ok=0 err=0 " "$REPO/out/httpprobe.log"; then
-    echo "== VERDICT: CORRIGE (err=122 comme Windows)"
-else
-    echo "== VERDICT: PAS CORRIGE (voir les lignes ci-dessus)"
-fi
-cp "$REPO/out/fix-winhttp.log" "$REPO/out/fix-winhttp-report.txt"; grep "size query\|RESULT\|SUMMARY\|VERDICT\|installed\|patched\|STOP" "$REPO/out/fix-winhttp.log" > "$REPO/out/fix-winhttp-report.txt"
-pbcopy < "$REPO/out/fix-winhttp-report.txt"
+grep -n -B1 -A3 "ERROR_INSUFFICIENT_BUFFER (122)" "$F" | cut -c1-170 | head -12
+build_install || { cp "$F.pre-qh.bak" "$F"; pbcopy < "$REPORT"; exit 1; }
+info "$EDLL"
+if run_probe corrige; then note "== VERDICT: CORRIGE par le correctif (err=122 comme Windows)"; else note "== VERDICT: PAS CORRIGE (voir les lignes de la sonde)"; fi
+pbcopy < "$REPORT"
 echo "== RAPPORT COPIE : colle-le dans le chat (Cmd+V)"

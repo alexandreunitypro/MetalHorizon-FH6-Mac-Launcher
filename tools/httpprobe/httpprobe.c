@@ -1,7 +1,8 @@
-/* httpprobe: replays, against a real server and with no credentials, the WinHTTP call sequence that the game's
- * PlayFab/libHttpClient stack uses (async request, then on HEADERS_AVAILABLE: status query, RAW_HEADERS_CRLF size
- * query, second query, QueryDataAvailable, ReadData). Prints what each call returns so the Wine behaviour can be
- * compared with Windows. Sends nothing secret. Build: x86_64-w64-mingw32-gcc -O1 -static -o httpprobe.exe httpprobe.c -lwinhttp */
+/* httpprobe v2: replays, against real servers and with no credentials, the WinHTTP call sequence that the game's
+ * PlayFab/libHttpClient stack uses (async request; on HEADERS_AVAILABLE: status query, RAW_HEADERS_CRLF size query,
+ * second query, QueryDataAvailable, ReadData) and a small battery of header queries whose Windows results are known,
+ * both inside the callback and in sync mode, plus which winhttp.dll file is loaded. Sends nothing secret.
+ * Build: x86_64-w64-mingw32-gcc -O1 -static -o httpprobe.exe httpprobe.c -lwinhttp */
 #include <windows.h>
 #include <winhttp.h>
 #include <stdio.h>
@@ -30,6 +31,46 @@ static const char *cbname(DWORD s)
     }
 }
 
+/* What Windows returns for each line is in the last column of the printout. */
+static void battery(HINTERNET h, const char *tag)
+{
+    DWORD len, err, idx;
+    BOOL ok;
+    WCHAR small[2];
+
+    SetLastError(1234);
+    printf("  [%s] sanity: SetLastError(1234) then GetLastError() = %lu   (want 1234)\n", tag, GetLastError());
+
+    len = 0; SetLastError(0);
+    ok = WinHttpQueryHeaders(h, WINHTTP_QUERY_RAW_HEADERS_CRLF, WINHTTP_HEADER_NAME_BY_INDEX, NULL, &len,
+                             WINHTTP_NO_HEADER_INDEX);
+    err = GetLastError();
+    printf("  [%s] RAW_HEADERS_CRLF null-buffer: ok=%d err=%lu needed=%lu   (Windows: ok=0 err=122)\n", tag, ok, err, len);
+
+    len = 0; SetLastError(0);
+    ok = WinHttpQueryHeaders(h, WINHTTP_QUERY_RAW_HEADERS, WINHTTP_HEADER_NAME_BY_INDEX, NULL, &len,
+                             WINHTTP_NO_HEADER_INDEX);
+    err = GetLastError();
+    printf("  [%s] RAW_HEADERS      null-buffer: ok=%d err=%lu needed=%lu   (Windows: ok=0 err=122)\n", tag, ok, err, len);
+
+    len = sizeof(small); SetLastError(0);
+    ok = WinHttpQueryHeaders(h, WINHTTP_QUERY_RAW_HEADERS_CRLF, WINHTTP_HEADER_NAME_BY_INDEX, small, &len,
+                             WINHTTP_NO_HEADER_INDEX);
+    err = GetLastError();
+    printf("  [%s] RAW_HEADERS_CRLF 4-byte buf : ok=%d err=%lu needed=%lu   (Windows: ok=0 err=122)\n", tag, ok, err, len);
+
+    len = 0; SetLastError(0);
+    ok = WinHttpQueryHeaders(h, WINHTTP_QUERY_STATUS_TEXT, WINHTTP_HEADER_NAME_BY_INDEX, NULL, &len,
+                             WINHTTP_NO_HEADER_INDEX);
+    err = GetLastError();
+    printf("  [%s] STATUS_TEXT      null-buffer: ok=%d err=%lu needed=%lu   (Windows: ok=0 err=122)\n", tag, ok, err, len);
+
+    len = sizeof(small); idx = 0; SetLastError(0);
+    ok = WinHttpQueryHeaders(h, WINHTTP_QUERY_CUSTOM, L"X-Header-That-Is-Not-There", small, &len, &idx);
+    err = GetLastError();
+    printf("  [%s] custom missing header       : ok=%d err=%lu                 (Windows: ok=0 err=12150)\n", tag, ok, err);
+}
+
 static void query_headers_like_the_game(HINTERNET h)
 {
     DWORD code = 0, sz = sizeof(code), len = 0, err;
@@ -53,6 +94,7 @@ static void query_headers_like_the_game(HINTERNET h)
         free(raw);
         if (ok) InterlockedExchange(&ok_headers, 1);
     }
+    battery(h, "callback");
     InterlockedExchange(&got_headers, 1);
 }
 
@@ -102,7 +144,7 @@ static int run_async(const WCHAR *host, const WCHAR *path, const WCHAR *method)
 {
     HINTERNET s, c, r;
     DWORD w;
-    int pass;
+    int pass, post = !wcscmp(method, L"POST");
     body_bytes = ok_headers = got_headers = had_error = 0;
     ResetEvent(done);
     printf("[async] %ls %ls%ls\n", method, host, path);
@@ -113,8 +155,7 @@ static int run_async(const WCHAR *host, const WCHAR *path, const WCHAR *method)
     { printf("  OpenRequest FAILED err=%lu\n", GetLastError()); return 0; }
     WinHttpSetStatusCallback(r, cb, WINHTTP_CALLBACK_FLAG_ALL_NOTIFICATIONS, 0);
     if (!WinHttpSendRequest(r, L"Accept: application/json\r\nContent-Type: application/json; charset=utf-8\r\n", (DWORD)-1,
-                            (LPVOID)(wcscmp(method, L"POST") ? NULL : "{}"), wcscmp(method, L"POST") ? 0 : 2,
-                            wcscmp(method, L"POST") ? 0 : 2, 1))
+                            (LPVOID)(post ? "{}" : NULL), post ? 2 : 0, post ? 2 : 0, 1))
     { printf("  SendRequest FAILED err=%lu\n", GetLastError()); return 0; }
     w = WaitForSingleObject(done, 30000);
     if (w != WAIT_OBJECT_0) printf("  TIMEOUT after 30 s\n");
@@ -136,6 +177,7 @@ static int run_sync(const WCHAR *host, const WCHAR *path)
     { printf("  FAILED err=%lu   RESULT: FAIL\n", GetLastError()); return 0; }
     WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &code, &sz,
                         WINHTTP_NO_HEADER_INDEX);
+    battery(r, "sync");
     while (WinHttpQueryDataAvailable(r, &avail) && avail)
     {
         if (avail > sizeof(buffer)) avail = sizeof(buffer);
@@ -152,9 +194,19 @@ int main(void)
     int a, b, c, d;
     typedef const char *(CDECL *ver_t)(void);
     ver_t ver = (ver_t)GetProcAddress(GetModuleHandleA("ntdll.dll"), "wine_get_version");
+    HMODULE m = GetModuleHandleW(L"winhttp.dll");
+    WCHAR path[MAX_PATH] = L"?";
     setvbuf(stdout, NULL, _IONBF, 0);
     done = CreateEventW(NULL, TRUE, FALSE, NULL);
-    printf("httpprobe, Wine %s\n", ver ? ver() : "(not Wine)");
+    printf("httpprobe v2, Wine %s\n", ver ? ver() : "(not Wine)");
+    if (m)
+    {
+        IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)((BYTE *)m + ((IMAGE_DOS_HEADER *)m)->e_lfanew);
+        GetModuleFileNameW(m, path, MAX_PATH);
+        printf("winhttp.dll loaded: %ls   size-of-image=%lu  timestamp=%08lx  checksum=%08lx\n", path,
+               (unsigned long)nt->OptionalHeader.SizeOfImage, (unsigned long)nt->FileHeader.TimeDateStamp,
+               (unsigned long)nt->OptionalHeader.CheckSum);
+    }
     a = run_sync(L"example.com", L"/");
     b = run_async(L"example.com", L"/", L"GET");
     c = run_async(L"16d460.playfabapi.com", L"/", L"GET");
