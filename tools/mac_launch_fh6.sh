@@ -76,6 +76,7 @@ python3 "$REPO/tools/check_runtime.py" "$ENGINE" | grep -A0 "F_GETPATH\|0009\|00
 strings "$ROOT/work/xodus/target/release/xodus-cli" | grep -c "xodus-image-" | sed 's/^/xodus-cli named-image fix present: /'
 ls "$XODUS_RUNTIME_DIR" 2>/dev/null | head -5 || echo "note: $XODUS_RUNTIME_DIR is empty (xodus service not running?)"
 
+mkdir -p "$PREFIX/drive_c/highball/logs" 2>/dev/null   # HB_TSSHIM_DEBUG writes here
 WINEPREFIX="$PREFIX" "$ENGINE/bin/wineserver" -k 2>/dev/null || true
 cd "$SOURCE" || exit 1
 echo "== launching (up to $MAX s; quit the game or press Ctrl+C to stop)"

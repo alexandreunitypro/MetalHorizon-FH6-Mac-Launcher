@@ -37,7 +37,8 @@ grep "FH6 message box" "$L" | sed -E "s/.*FH6 message box //" | head -20
 grep -m3 "DIALOG_CreateIndirect units" "$L" | cut -c1-120
 echo "== tsshim log (shader-model hook, pipelines compiled)"
 TL=$(ls -t "$HOME/FH6/.blackwell-wine/drive_c/highball/logs/"tsshim-*.log 2>/dev/null | head -1)
-if [ -n "$TL" ]; then echo "$TL"; grep -iE "SHADER_MODEL|ResolveSubresource|pipeline|CreateQueryHeap" "$TL" | awk '!s[$0]++' | tail -12; echo "lines: $(wc -l < "$TL")"; else echo "(no tsshim log; run with HB_TSSHIM_DEBUG=1)"; fi
+if [ -n "$TL" ]; then echo "file: $TL ($(wc -l < "$TL") lines)"; grep -iE "SHADER_MODEL|ResolveSubresource|pipeline|CreateQueryHeap" "$TL" | awk '!s[$0]++' | tail -10; fi
+grep -iE "tsshim\[" "$L" | grep -iE "SHADER_MODEL|ResolveSubresource|pipeline|CheckFeatureSupport|loaded in front" | awk '!s[$0]++' | tail -10
 echo "== GetIntegratedDisplaySize / sign-in"
 grep -iE "GetIntegratedDisplaySize|unimplemented function|microsoft.com|device code|user_code|DeviceKey" "$L" | grep -iv FHTRACE | cut -c1-150 | tail -6 || echo "(none)"
 echo "== last window created"
