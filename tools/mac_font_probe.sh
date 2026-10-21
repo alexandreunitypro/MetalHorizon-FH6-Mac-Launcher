@@ -8,7 +8,7 @@ export CX_ROOT="$ENGINE" WINEPREFIX="$HOME/FH6/.blackwell-wine" WINEDEBUG="err+a
 export DYLD_LIBRARY_PATH="$ENGINE/lib:/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/lib64"
 "$ENGINE/bin/wineserver" -k 2>/dev/null
 "$ENGINE/bin/wine" "$REPO/tools/fontprobe/fontprobe.exe" > "$REPO/out/fontprobe.log" 2>&1
-grep -v ":font:" "$REPO/out/fontprobe.log" | grep -v "^[0-9a-f]*:fixme" | head -30
+grep -v ":font:\|FHTRACE" "$REPO/out/fontprobe.log" | grep -v "^[0-9a-f]*:fixme" | head -30
 echo "== font trace (errors, FreeType, directories)"
 grep -i "freetype\|err:font\|load_directory\|data_dir\|warn:font" "$REPO/out/fontprobe.log" | awk '!s[$0]++' | head -15
 echo "== font lib: $(ls "$ENGINE"/lib/libfreetype* /Applications/CrossOver.app/Contents/SharedSupport/CrossOver/lib64/libfreetype* 2>/dev/null | head -3 | tr '\n' ' ')"

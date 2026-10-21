@@ -81,7 +81,10 @@ fi
 [ -n "$FTINC" ] && echo "$FTINC" || { [ "${1:-}" = "--check" ] && echo "(not yet)" || { echo "STOP: could not get ft2build.h"; exit 1; }; }
 
 [ "${1:-}" = "--check" ] && { echo "== check only: nothing changed"; exit 0; }
-have_ft && grep -q SONAME_LIBFREETYPE "$CFG" && { echo "already enabled"; exit 0; }
+# "enabled" means the INSTALLED win32u.so carries FreeType, not just that config.h was edited: an earlier
+# run can edit config.h and then fail to build, and that must not count as done.
+if strings -a "$INST" | grep -q "libfreetype"; then echo "already enabled: the installed win32u.so loads libfreetype"; exit 0; fi
+have_ft && echo "config.h is already edited (earlier run); going straight to the rebuild"
 [ -n "$FTLIB" ] || { echo "STOP: no x86_64 libfreetype"; exit 1; }
 
 echo "== backups"
