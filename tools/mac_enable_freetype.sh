@@ -125,6 +125,10 @@ touch "$SRC/dlls/win32u/freetype.c"     # force a rebuild even if dependency tra
 echo "== rebuild win32u"
 export SDKROOT="${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path)}"   # math.h and friends live in the SDK
 echo "SDKROOT=$SDKROOT"
+# The Makefile's FREETYPE_CFLAGS is not on the compile line of win32u/freetype.c in this tree ("ft2build.h
+# not found"), so also give the compiler the header folder through CPATH (clang adds it like -I).
+export CPATH="$FTINC${CPATH:+:$CPATH}"
+echo "CPATH=$CPATH"
 if ! command -v x86_64-w64-mingw32-gcc >/dev/null; then
     CC=$(find "$WORK" /opt/homebrew /usr/local /opt -maxdepth 6 \( -name x86_64-w64-mingw32-gcc -o -name x86_64-w64-mingw32-clang \) \( -type f -o -type l \) 2>/dev/null | head -1)
     [ -n "$CC" ] && { mkdir -p "$REPO/out/cross-bin"; ln -sf "$CC" "$REPO/out/cross-bin/x86_64-w64-mingw32-gcc"; export PATH="$REPO/out/cross-bin:$(dirname "$CC"):$PATH"; }
