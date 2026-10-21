@@ -10,6 +10,14 @@ exec > >(tee "$REPO/out/apply-xodus-fix.log") 2>&1
 [ -d "$WORK/cargo-home" ] && export CARGO_HOME="$WORK/cargo-home"
 [ -d "$WORK/rustup-home" ] && export RUSTUP_HOME="$WORK/rustup-home"
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
+# build tools the earlier xodus builds used, kept in the work tree
+for t in cmake protoc; do
+    command -v "$t" >/dev/null && continue
+    f=$(find "$WORK/cmake-python" "$WORK/protoc" "$WORK/toolchains" /opt/homebrew/bin /usr/local/bin -name "$t" -type f -perm +111 2>/dev/null | head -1)
+    [ -n "$f" ] && export PATH="$(dirname "$f"):$PATH" && echo "using $f"
+done
+command -v protoc >/dev/null && export PROTOC="$(command -v protoc)"
+command -v cmake >/dev/null || echo "WARNING: cmake not found"
 export SDKROOT="${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path)}"
 
 echo "== 1. bundled xodus-cli"
