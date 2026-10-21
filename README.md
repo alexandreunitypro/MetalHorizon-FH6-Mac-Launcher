@@ -4,20 +4,23 @@ Faire démarrer **Forza Horizon 6, édition Microsoft Store / Xbox (MSIXVC)**, s
 Xodus + les patches Ferestre.
 
 - **Tutoriel pas à pas pour tester sur le Mac : [`docs/TUTORIEL-TEST-MAC.md`](docs/TUTORIEL-TEST-MAC.md)**
-- Passation pour une autre IA : [`docs/PASSATION-IA.md`](docs/PASSATION-IA.md)
+- **Passation complète pour une autre IA : [`docs/PASSATION-IA.md`](docs/PASSATION-IA.md)**
 - Analyse complète, preuves et limites : [`docs/ANALYSE-FH6-STORE-MACOS.md`](docs/ANALYSE-FH6-STORE-MACOS.md)
 - Correctifs : [`patches/`](patches/)
 - Outils de test sans le jeu : [`tools/`](tools/)
 
 ## Où on en est (21 octobre 2026)
 
-Le jeu démarre, sa licence est acceptée, il charge `xgameruntime.dll`, puis s'arrête sur son propre avertissement de compatibilité matérielle (« carte graphique non prise en charge », FH205/FH206). Ce projet ne contourne pas ce contrôle. Lancement utilisé pour les tests :
+**Le jeu se lance.** Licence acceptée, `xgameruntime.dll` chargée, contrôle de compatibilité matérielle (FH205/FH206)
+passé grâce au shim DirectX 12 de Highball, polices des boîtes de dialogue réparées (FreeType). Il reste la boîte
+« Game Saves » (échec de synchronisation cloud, boucle) à traiter. Commande de lancement :
 
 ```sh
-FH6_CX_GPTK=1 FH6_D3DM4=1 bash tools/mac_all.sh 900
+pkill -f xodus-cli; pkill -f wineserver; sleep 2; cd ~/FORZA-LAUNCHER-FOR-MAC-BLACKWELL-PROJECT && git pull -q && FH6_CX_GPTK=1 FH6_D3DM4=1 FH6_DEBUG="-all" bash tools/mac_all.sh 3600
 ```
 
-Détails, résultats et pistes restantes : section 7 de l'analyse.
+**Pour reprendre le travail : lire [`docs/PASSATION-IA.md`](docs/PASSATION-IA.md)** (état, règles, chronologie complète,
+outils, pièges, plan). Détails techniques et preuves : section 7 de l'analyse.
 
 ## Le diagnostic en bref
 

@@ -1,3 +1,6 @@
+> **Ce tutoriel date du début du travail et est en partie dépassé.** L'état actuel, les commandes à jour et la
+> chronologie complète sont dans [`PASSATION-IA.md`](PASSATION-IA.md).
+
 # Tutoriel : tester le correctif sur ton Mac, étape par étape
 
 Ce guide part de zéro. Chaque étape dit **quoi taper**, **ce que ça fait** et **ce que tu dois voir**.

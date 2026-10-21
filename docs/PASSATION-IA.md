@@ -1,36 +1,90 @@
-# Passation : Forza Horizon 6 (édition Microsoft Store) sous Wine sur macOS
+# Passation complète : Forza Horizon 6 (édition Microsoft Store) sous Wine sur macOS
 
-Ce document s'adresse à une autre IA qui reprend ce travail. Il dit ce qui a été fait, comment c'est
-rangé dans le dépôt, ce qui a été prouvé, où le travail s'arrête, et ce qu'il reste de légitime à faire.
+Ce document permet à une autre IA de reprendre le travail **comme si elle avait suivi toute la conversation**.
+Il est écrit à partir de ce qui s'est réellement passé et prouvé (logs collés par l'utilisateur, fichiers du
+dépôt). Quand quelque chose est une **hypothèse**, c'est écrit « hypothèse ». Quand c'est **vérifié sur le Mac**,
+c'est écrit « prouvé ».
 
-Dépôt : `alexandreunitypro/FORZA-LAUNCHER-FOR-MAC-BLACKWELL-PROJECT`, branche `claude/clever-fermat-0kxfc1`.
-Pour le détail des preuves, voir aussi `docs/ANALYSE-FH6-STORE-MACOS.md` (section 7 = résultats sur le Mac).
+- Dépôt : `alexandreunitypro/FORZA-LAUNCHER-FOR-MAC-BLACKWELL-PROJECT`
+- Branche de travail : `claude/clever-fermat-0kxfc1` (ne pas pousser ailleurs sans accord)
+- Dates : 19 au 21 octobre 2026 (les logs et dossiers de l'utilisateur sont datés du 2026-10-19)
+- Documents liés : `docs/ANALYSE-FH6-STORE-MACOS.md` (preuves techniques, section 7 = résultats sur le Mac),
+  `docs/TUTORIEL-TEST-MAC.md` (tutoriel de départ, partiellement dépassé : ce document fait foi)
 
 ---
 
-## 1. Cadre de travail
+## 0. L'essentiel en une page
 
-- **Position de l'utilisateur, à ses propres mots :** il ne fixe pas de règle, et il **autorise explicitement
-  le contournement de l'avertissement de compatibilité du jeu** (FH205/FH206). Le cahier des charges de départ
-  disait de ne pas modifier le binaire du jeu et de ne pas contourner la protection, la licence ou
-  l'anti-triche. L'utilisateur a précisé ensuite qu'il se considère libre de ces choix.
-- **Position de l'IA précédente :** elle a refusé de travailler sur le contournement de cet avertissement,
-  malgré l'autorisation. C'est sa limite à elle, pas une règle de l'utilisateur. La nouvelle IA décide pour
-  elle-même. Ce document ne contient aucune piste technique sur ce point.
-- Ne jamais demander, afficher ni stocker de jeton ou de secret. Au début, l'utilisateur a collé par erreur un
-  jeton GitHub dans le chat. On lui a conseillé de le révoquer. Ne pas le réutiliser.
-- Toute modification doit être réversible : une sauvegarde `.bak` avant chaque remplacement, et un `--undo`
-  dans les scripts.
-- Ne rien présenter comme un fait sans preuve. Distinguer « prouvé » et « hypothèse ».
-- Pas de sous-agents.
-- **Communication :** en français, avec un vocabulaire très simple. L'utilisateur ne lit pas le code : il colle
-  les commandes « à l'aveugle ». Il faut lui donner **une seule commande** à copier-coller à la fois, et lui
-  dire exactement quoi faire de ce qui s'affiche (en général : copier la sortie du Terminal et la coller dans
-  le chat).
-  - Il colle parfois sa commande deux fois, ou dans deux onglets en même temps : ça casse les logs.
-  - Chaque nouvelle fenêtre de Terminal démarre dans `~` : toujours commencer la commande par
-    `cd ~/FORZA-LAUNCHER-FOR-MAC-BLACKWELL-PROJECT`.
-  - `zsh` peut ajouter des caractères `[200~` au collage. Le remède est `unset zle_bracketed_paste`.
+**Où on en est (21 octobre 2026, fin de session).**
+
+| Question | Réponse |
+|---|---|
+| Le jeu démarre ? | **Oui.** L'utilisateur a écrit « le jeux se lance 🎉 ». On voit la scène du jeu (autoroute) derrière une boîte de dialogue. |
+| Licence, protection, Xbox runtime ? | Prouvé : « Package license accepted », `xgameruntime.dll` chargée, fichier déchiffré servi (`image served: 4`), aucun arrêt volontaire du jeu. |
+| Contrôle de compatibilité matérielle (FH205 / FH206) ? | **Passé.** La boîte « Avertissement de compatibilité » a disparu avec le shim DirectX 12 de Highball (voir §7). |
+| Ce qui s'affiche maintenant | Boîte « **Game Saves** » : *« Cloud save synchronization failed. Retry? Yes: retry. No: play with local saves offline. Cancel: stop. »* Elle **revient en boucle** (48 apparitions dans un log). |
+| Polices / boîtes illisibles ? | **Corrigé** (FreeType activé, `GetDialogBaseUnits` 0 → `00100008`, 968 familles de polices). **Pas encore revérifié en jeu** : l'utilisateur n'a pas encore relancé le jeu pour voir les trois boutons lisibles. |
+| Connexion Xbox (code microsoft.com/link) ? | **Jamais demandée** dans les logs. Hypothèse : la version Store lancée via xodus n'a pas d'identité Xbox Live complète, donc la synchro cloud échoue (d'où la boîte Game Saves). Non prouvé. |
+| Le jeu atteint le menu ? | **Inconnu.** L'utilisateur n'a pas encore dit ce que donne le clic sur « No » (bouton du milieu) répété. |
+
+**Première chose à faire à la reprise :** demander à l'utilisateur ce qui se passe quand il clique sur **No**
+(milieu) dans « Game Saves » (menu atteint ? boucle sans fin ?), après avoir relancé le jeu avec les polices
+réparées. La commande est en §4.
+
+**Ce qu'il ne faut pas refaire :** tout ce qui est en §5 est réglé et documenté ; ne pas re-diagnostiquer la
+relecture de l'exe, le déroulé SEH, le crash D3DMetal, le chemin long, les polices.
+
+---
+
+## 1. Cadre de travail, règles, et l'utilisateur
+
+### 1.1 Règles posées par l'utilisateur (dans l'ordre où elles sont apparues)
+
+- **Pas de sous-agents.**
+- **Ne pas modifier le binaire du jeu.** Rien dans ce projet ne le modifie : xodus déchiffre le paquet MSIXVC
+  que l'utilisateur possède, Wine l'exécute tel quel.
+- Au début : « ne pas contourner la protection, la licence ou l'anti-triche ». Plus tard, l'utilisateur a dit
+  qu'il ne se fixe pas de règle sur le contrôle de compatibilité et a demandé d'**aligner exactement la
+  configuration sur Highball** (« je veux me présenter exactement comme Highball a fait, aucune différence »).
+  Rien de ce qui a été fait ne touche à la licence ni à l'anti-triche : la licence est acceptée par le jeu lui-même.
+- **Pas de partage de jetons ni de secrets.** Au début, l'utilisateur a collé par erreur un jeton GitHub dans le
+  chat ; on lui a conseillé de le **révoquer**. Ne jamais le redemander, l'afficher ni le stocker.
+- **Ne rien présenter comme un fait sans preuve.**
+- **Modifications réversibles :** une sauvegarde `.bak` avant chaque remplacement et un `--undo` dans les scripts.
+- **Ne pas détruire le travail existant** (Ferestre, FHTRACE de l'utilisateur, etc.).
+- Ne pas créer de pull request sans demande explicite. Aucune PR n'a été créée.
+
+### 1.2 Comment parler à l'utilisateur (très important)
+
+- **En français, vocabulaire simple**, étape par étape, comme à un débutant total.
+- **Il copie-colle à l'aveugle.** Dernière consigne forte : « ne me parle pas, je ne comprends rien, fais ce qui
+  est à faire, je copie-colle à l'aveugle ». Donc : **une seule commande à la fois**, prête à coller, et lui dire
+  exactement quoi faire du résultat (en général : « copie ce qui s'affiche dans le Terminal et colle-le dans le
+  chat »).
+- Il **colle parfois deux fois** la même commande, ou la colle **dans le Terminal alors qu'il fallait la mettre
+  dans le chat** (le Terminal exécute alors chaque ligne du rapport et affiche des `command not found`).
+  Toujours préciser **où** coller. Il tape `Ctrl+C` si on lui dit.
+- Chaque **nouvel onglet/fenêtre de Terminal démarre dans `~`** : commencer par
+  `cd ~/FORZA-LAUNCHER-FOR-MAC-BLACKWELL-PROJECT`.
+- `zsh` peut ajouter `[200~` au collage (« bracketed paste »). Remède : `unset zle_bracketed_paste`.
+- **Ne jamais mettre de balise parasite** (`</parameter>`) à la fin d'un bloc de code : ça a produit deux
+  `zsh: parse error` pendant la session.
+- Il est impatient quand les cycles sont longs : préférer les tests rapides sans le jeu (`d3d12probe`,
+  `fontprobe`, `gpuprobe`) aux lancements de 10 minutes.
+- Ses réglages : l'utilisateur a 25 ans (info de profil, sans incidence ici). Préférences de style : réponses
+  directes, sans formules d'introduction ni de conclusion.
+
+### 1.3 Environnement de l'IA
+
+- La session tourne dans un **conteneur cloud Linux**. **Aucun accès au Mac** de l'utilisateur : tout passe par
+  des commandes qu'il colle et des logs qu'il renvoie.
+- Le mingw Linux du conteneur est **trop vieux** (en-têtes `d3d12.h` anciens) : le shim `d3d12.c` n'y compile
+  pas. Il compile sur le Mac avec **llvm-mingw 20260908** (prouvé : « marked builtin: d3d12.dll »).
+- Les commits portent l'attribution fournie par le rappel de session de l'IA qui les crée
+  (`Co-Authored-By:` + `Claude-Session:`). La session a changé de modèle trois fois (Opus 5.5, Opus 4.8,
+  Sonnet 5.5) : les commits portent donc des signatures différentes. Sans importance.
+- Un résumé de réponse a été **interrompu par un classifieur de sécurité** quand la discussion portait sur le
+  choix d'identifiants matériels (voir §5, phase 11). Ce n'est pas une erreur technique.
 
 ---
 
@@ -38,160 +92,558 @@ Pour le détail des preuves, voir aussi `docs/ANALYSE-FH6-STORE-MACOS.md` (secti
 
 | Élément | Valeur |
 |---|---|
-| Mac | Apple M5 Pro, 18 cœurs, 48 Go, **macOS 27.0.1** |
-| Clone du dépôt sur le Mac | `~/FORZA-LAUNCHER-FOR-MAC-BLACKWELL-PROJECT` |
-| Dossier de travail | `WORK=/Users/alexandre/Documents/Codex/2026-10-19/goal-reprend-son-travail-on-invente/work` |
+| Mac | Apple M5 Pro, 18 cœurs, 48 Go, **macOS 27.0.1**. Le nom d'hôte change selon l'invite : `Host-001` puis `MBPdeALEXANDRE`. Mêmes chemins : c'est la même machine, à mon avis (non vérifié) |
+| Clone du dépôt | `~/FORZA-LAUNCHER-FOR-MAC-BLACKWELL-PROJECT` |
+| `WORK` | `/Users/alexandre/Documents/Codex/2026-10-19/goal-reprend-son-travail-on-invente/work` |
 | Sources Wine (base CrossOver) | `$WORK/crossover-source/sources/wine` |
-| Build Wine | `$WORK/crossover-source/build-x64-cross`. **Compilé sans FreeType** (`config.h` : `/* #undef HAVE_FT2BUILD_H */`) |
-| Wine installé (« engine ») | `$WORK/crossover-source/out-x64/engine` |
-| Compilateur PE | `$WORK/toolchains/llvm-mingw-20260908-ucrt-macos-universal/bin/x86_64-w64-mingw32-clang`. Le build l'appelle `x86_64-w64-mingw32-gcc`, et les scripts créent un lien dans `out/cross-bin` |
-| xodus (déchiffrement MSIXVC) | `$WORK/xodus` (binaire `target/release/xodus-cli`, arm64). **xodus résout les liens symboliques** du dossier source |
-| Dossier du jeu | **`~/FH6`** (renommé par `tools/mac_move_short.sh`). L'ancien chemin `$WORK/audit/gamefarm-audit` est désormais un lien vers `~/FH6` |
+| Build Wine | `$WORK/crossover-source/build-x64-cross` |
+| Wine installé (« engine ») | `$WORK/crossover-source/out-x64/engine` (Wine x86_64 sous Rosetta ; **le moteur est un build maison**, pas CrossOver.app) |
+| Compilateur PE | `$WORK/toolchains/llvm-mingw-20260908-ucrt-macos-universal/bin/x86_64-w64-mingw32-clang`. Le build l'appelle `x86_64-w64-mingw32-gcc`. Les scripts créent un lien dans `out/cross-bin` |
+| xodus (déchiffrement MSIXVC) | `$WORK/xodus` ; binaire `target/release/xodus-cli` (arm64). **Il résout les liens symboliques** du dossier du jeu |
+| **Dossier du jeu** | **`~/FH6`** (renommé par `tools/mac_move_short.sh`). L'ancien `$WORK/audit/gamefarm-audit` est un **lien symbolique** vers `~/FH6` |
 | Préfixe Wine | `~/FH6/.blackwell-wine` |
-| CrossOver.app | `/Applications/CrossOver.app`. Ses d3d12 (`lib64/apple_gptk/wine`) et son D3DMetal 3.0 (`lib64/apple_gptk/external`) |
-| D3DMetal 4.0b3 | `…/Blackwell FH6 Final.app/Contents/Resources/GPTK4/external` (seulement `D3DMetal.framework` et `libd3dshared.dylib`) |
+| CrossOver.app | `/Applications/CrossOver.app` : fournit les d3d12 (`lib64/apple_gptk/wine`), D3DMetal 3.0 (`lib64/apple_gptk/external`), `libfreetype.6.dylib` x86_64 (`lib64`), les polices Wine (`share/wine/fonts`) |
+| D3DMetal 4.0b3 | dans `…/Blackwell FH6 Final.app/Contents/Resources/GPTK4/external` (seulement `D3DMetal.framework` et `libd3dshared.dylib`). Chemin complet dans `tools/mac_launch_fh6.sh` |
+| Homebrew | présent ; `bison 3.8.2` installé mais non lié (inutile : on n'utilise pas `configure`). Aucun en-tête FreeType n'a été trouvé sur le Mac, d'où le téléchargement des en-têtes |
+| Outils | Python 3, `cmake`/`protoc` trouvés dans `$WORK/cmake-python` et `$WORK/protoc`, Xcode Command Line Tools (`SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk`) |
 
-Tous les chemins sont codés en dur dans les scripts `tools/mac_*.sh`.
+**Tous les chemins sont codés en dur dans `tools/mac_*.sh`.** Ne pas les « généraliser » sans demander.
+
+**Ce que l'utilisateur possède :** l'édition **Microsoft Store / Xbox (MSIXVC)** de FH6. Pas la version Steam.
 
 ---
 
-## 3. Commandes principales
+## 3. Comment ça marche (architecture)
 
-```sh
-# Tout-en-un : applique les correctifs manquants, lance le jeu (max 900 s), fait un rapport court,
-# et le copie dans le presse-papiers (out/report.txt)
-pkill -f xodus-cli; pkill -f wineserver; sleep 2; cd ~/FORZA-LAUNCHER-FOR-MAC-BLACKWELL-PROJECT && git pull -q && FH6_CX_GPTK=1 FH6_D3DM4=1 bash tools/mac_all.sh 900
+1. **xodus** (`xodus-cli run <dossier> <wine> --exe forzahorizon6.exe`) déchiffre le paquet MSIXVC et lance Wine.
+   L'exe reste chiffré sur disque. La version déchiffrée est passée à Wine par un descripteur nommé dans
+   `WINE_DLL_FILE_MAP="fd:\??\Z:\…"` (une entrée pour l'exe, une deuxième malformée `15:\??\Z:\??\Z:\…`,
+   préfixe en double ajouté par le xodus de l'utilisateur ; sans effet constaté).
+2. **Wine** (build maison, base **CrossOver 26.3 sources**) + patches **Ferestre** (0006, 0009, 0010, 0013 et
+   retrait de GlobalRoot de Proton, déjà présents dans l'arbre de l'utilisateur) servent l'image déchiffrée quand
+   le jeu ouvre son propre `.exe` (y compris sous la forme `\??\GLOBALROOT\??\Z:\…`).
+3. Le jeu fait une **vérification d'empreinte de son propre exe** (trois relectures), puis charge
+   `xgameruntime.dll` (couche Xbox), les modules NVIDIA Streamline (`sl.*.dll`), l'audio, DirectX 12.
+4. **DirectX 12 → Metal** via **D3DMetal** (Apple, Game Porting Toolkit) : le d3d12 de Wine charge un
+   `d3d12.so` (macOS) qui parle à `D3DMetal.framework`.
+5. Un **shim DirectX 12** (celui de Highball) se place devant le d3d12 de CrossOver. Le vrai d3d12 est copié sous
+   le nom `apd12.dll` (nom d'export interne changé pour que Wine ne confonde pas les deux).
+6. Les identifiants GPU présentés au jeu viennent des variables `D3DM_VENDOR_ID`, `D3DM_DEVICE_ID`,
+   `D3DM_DEVICE_DESCRIPTION` lues par D3DMetal.
+
+Schéma de la pile (de haut en bas) :
+
+```
+forzahorizon6.exe (déchiffré par xodus)
+  └─ Wine 11 (CrossOver 26.3 + Ferestre + correctifs de ce dépôt + patches Highball)
+       ├─ d3d12.dll  = SHIM Highball (tools/tsshim/d3d12.c)
+       │     └─ apd12.dll = d3d12 de CrossOver.app (nom d'export renommé) + apd12.so (lien)
+       │           └─ D3DMetal 4.0b3 (GPTK4) → Metal
+       └─ win32u.so (FreeType activé) → polices macOS
 ```
 
-- **`FH6_CX_GPTK=1`** : utilise les d3d12 de CrossOver.app. Sans cette option, la copie GPTK4 du moteur
-  plante dans `D3D12CreateDevice`.
-- **`FH6_D3DM4=1`** : utilise les d3d12 de CrossOver avec D3DMetal 4.0b3 (shader model 6.8). Sans elle,
-  c'est D3DMetal 3.0 (6.6 au plus).
-- **`FH6_DEBUG=…`** : remplace les traces Wine. Par défaut, elles sont lourdes : `+seh,+unwind,+win,+dialog`.
-  Un lancement écrit de 18 à 90 millions de lignes. Le script lit ce log **une seule fois** et produit
-  `out/fh6-small.log` (sans les lignes seh/unwind par piège) ; les recherches du rapport se font sur cette petite copie.
-- **`FH6_LONG_PATH=1`** : garde l'ancien chemin long. Le jeu s'arrête alors sur « path too long ».
-- **`FH6_NO_TSSHIM=1`** : n'utilise pas le shim `renderers/d3dmetal-tsshim` de l'utilisateur.
-- **Une boîte Windows apparaît à l'écran comme une fine « pilule »**, à cause des polices (voir §5). Son texte
-  est quand même dans le log, grâce aux traces `+win` et `+dialog` et au diagnostic `FH6 message box`.
+---
+
+## 4. Lancer, options, lire un rapport
+
+### 4.1 La commande de référence
+
+```sh
+pkill -f xodus-cli; pkill -f wineserver; sleep 2; cd ~/FORZA-LAUNCHER-FOR-MAC-BLACKWELL-PROJECT && git pull -q && FH6_CX_GPTK=1 FH6_D3DM4=1 FH6_DEBUG="-all" bash tools/mac_all.sh 3600
+```
+
+(`FH6_DEBUG="-all"` = pas de traces, jeu plus rapide ; le rapport sera pauvre. Pour diagnostiquer, retirer
+`FH6_DEBUG` ou mettre `+loaddll,warn+process,err+all`, et ajouter `HB_TSSHIM_DEBUG=1` pour que le shim écrive
+dans `C:\highball\logs`.)
+
+`tools/mac_all.sh` : applique ce qui manque (shim, patches Forza, chemin court, déroulé leaf, polices, traces de
+diagnostic), lance le jeu, fabrique un rapport (`out/report.txt`) et **le copie dans le presse-papiers**
+(« == RAPPORT COPIE »). L'utilisateur colle ensuite ce rapport **dans le chat**.
+
+**FreeType n'est pas dans `mac_all.sh`** (opération longue, une seule fois) : `bash tools/mac_enable_freetype.sh`
+(déjà fait avec succès).
+
+### 4.2 Variables d'environnement reconnues par `tools/mac_launch_fh6.sh`
+
+| Variable | Effet |
+|---|---|
+| `FH6_CX_GPTK=1` | Utilise les d3d12 de CrossOver.app. **Obligatoire** : sans, la copie GPTK4 plante dans `D3D12CreateDevice` (§5 phase 5) |
+| `FH6_D3DM4=1` | Utilise **D3DMetal 4.0b3** (shader model 6.8) au lieu du 3.0 de CrossOver (6.6 max). **Obligatoire** pour FH6 (barrières DX12 améliorées) |
+| `FH6_GPU=nvidia\|amd\|intel` | Carte présentée au jeu. **Défaut : `nvidia`** = recette actuelle de Highball (0x10de / 0x2786, « NVIDIA GeForce RTX 4070 »). `intel` = ancien Reddit (0x8086 / 0x56a1, Arc A750) ; `amd` = 0x1002 / 0x73bf (à éviter : chemin AMD du jeu qui plante) |
+| `FH6_NO_SHIM=1` | Pas de shim Highball (alors FH205/FH206 reviennent) |
+| `FH6_NO_TSSHIM=1` | Ne pas utiliser l'ancien shim `renderers/d3dmetal-tsshim` de l'utilisateur |
+| `FH6_LONG_PATH=1` | Garde l'ancien chemin long (le jeu quitte alors sur « Installation path is too long ») |
+| `FH6_DEBUG=…` | Remplace `WINEDEBUG`. Défaut de `mac_all.sh` : `+timestamp,+loaddll,warn+process,warn+seh,+seh,+unwind,+win,+dialog,err+all` (**très lourd** : 18 à 93 millions de lignes, 15 000 000 de pièges `c000001d`). `-all` = aucune trace |
+| `HB_TSSHIM_DEBUG=1` | Le shim écrit un journal dans `~/FH6/.blackwell-wine/drive_c/highball/logs/tsshim-*.log` (le dossier est créé par le lanceur) |
+| `HB_TSSHIM_DEPTHRESOLVE=1` | Laisse passer le `ResolveSubresource` multisample que le shim saute (inutile avec D3DMetal 4.0b3 ?) |
+| `HB_TSSHIM_APPEND_OFFSETS=0` | Désactive la correction des offsets `APPEND_ALIGNED_ELEMENT` |
+| `HB_SPATIAL=0\|speakers\|headphones\|external` | Patch Highball 0023 (son surround) |
+
+### 4.3 Lire les résultats : repères
+
+- **Log complet :** `out/fh6-after.log` (peut dépasser 90 millions de lignes). **Copie réduite :**
+  `out/fh6-small.log` (sans les lignes seh/unwind par piège), produite en **un seul passage** par le lanceur ;
+  `mac_all.sh` travaille sur cette copie.
+- Les **traces de diagnostic locales** (`FHTRACE …`, `FH6 null call`, `FH6 message box …`) sont **ajoutées par ce
+  projet ou par l'utilisateur** dans Wine. Elles ne sont pas du Wine standard.
+- Le **texte des boîtes de dialogue** est dans le log (`FH6 message box text[0] …`) même quand la boîte est
+  illisible à l'écran.
+- `i` dans le résumé = secondes d'exécution. Un run **qui s'arrête à 77 s** peut être arrêté **par
+  l'utilisateur** : demander avant de conclure à un plantage.
 
 ---
 
-## 4. Chronologie de ce qui a été trouvé et corrigé
+## 5. Chronologie complète, de A à Z
 
-Chaque ligne a été vérifiée sur le Mac, avec les logs dans `out/` de l'utilisateur.
+Chaque phase : **problème → cause → preuve → correctif (fichier)**.
 
-1. **Relecture de l'exe déchiffré (cause du blocage initial).**
-   - **Le problème.** Ferestre 0009 rouvre le descripteur de l'image via `/proc/self/fd`, qui n'existe pas sur
-     macOS. Sans `/proc`, toutes les ouvertures partagent une seule position de lecture. Forza relit trois
-     fois son propre `.exe` pour en vérifier l'empreinte : dès la deuxième lecture, il lit 0 octet.
-   - **Les correctifs.**
-     - `patches/wine/0001` : sur macOS, rouvrir le fichier par son nom avec `fcntl(F_GETPATH)`, en vérifiant que
-       c'est bien le même fichier (même `st_dev` et `st_ino`). Appliqué par `tools/mac_apply_wine_fix.sh`.
-     - `patches/xodus-cli/0001` : xodus garde le fichier déchiffré nommé jusqu'à la fin de Wine. Appliqué par
-       `tools/mac_apply_xodus_fix.sh`.
-   - **La preuve.** La sonde `tools/selfread` lancée par `tools/mapfd_run.py` donne 4 échecs avant le correctif,
-     0 après.
-2. **Trace locale `FHTRACE` dans `call_vectored_handlers`** (fichier `dlls/ntdll/exception.c`, qui n'est pas du
-   code d'origine Wine). Elle lisait 24 cases de pile au-delà de `Tib.StackBase`, ce qui provoquait un fault
-   dans le dispatcher. La trace est maintenant bornée et ne tourne qu'avec `+seh` : `tools/mac_fix_vectored_trace.*`.
-3. **`virtual_unwind` sur une frame sans module.** L'unwinder de macOS inventait une personality routine, puis
-   un handler absurde (`0020019008070C10`). Ces frames sont maintenant déroulées en « leaf », comme le fait
-   Windows : `tools/mac_fix_leaf_unwind.*` (marqueur `fh6: leaf unwind`).
-4. **Appel à l'adresse 0 dans `d3d12.so` de D3DMetal** (`WineMonitor::Init`, puis `QueryDescription`).
-   - La table `gWin32Dispatch` est vide.
-   - C'est reproduit **sans le jeu** avec `tools/d3d12probe` (`D3D12CreateDevice`).
-   - **Cause :** les d3d12 et le D3DMetal GPTK4 du moteur ne vont pas avec ce Wine. Les d3d12 de CrossOver.app
-     marchent. Matrice dans `tools/mac_d3d12_matrix.sh` et `tools/mac_d3d12_mix.sh`.
-   - Diagnostic au passage : `tools/mac_trace_null_call.*` ajoute un `dladdr` dans le `segv_handler` unix.
-5. **Message box « Installation path is too long ».**
-   - Le texte a été lu grâce à `tools/mac_trace_msgbox.*`, qui ajoute un `ERR` dans `MSGBOX_OnInit` de user32.
-   - Le jeu refuse un dossier d'installation plus long qu'une centaine de caractères.
-   - Un lien symbolique ne suffit pas, parce que xodus le résout. Le dossier a donc été **renommé** en `~/FH6`,
-     avec un lien à l'ancien emplacement (`tools/mac_move_short.sh`, avec `--undo`).
-6. **Boîtes de dialogue dessinées en « pilule ».**
-   - `share/wine/fonts` était vide : `tools/mac_fix_fonts.sh` y copie les polices de Wine fournies avec CrossOver.app.
-   - Mais `tools/fontprobe` montre que GDI voit 0 famille de polices et des métriques à 0. Le moteur a été
-     compilé **sans FreeType**. **Ce n'est pas corrigé** (voir §6).
-7. **Shader model.**
-   - `tools/mac_d3d12_features.sh` : D3DMetal 3.0 annonce le shader model 6.6 au plus.
-   - `tools/mac_d3d12_mix.sh` : les d3d12 de CrossOver avec D3DMetal 4.0b3 donnent 6.8 et répondent selon la
-     règle (le minimum entre la demande et le support).
-8. **Fin du parcours.**
-   - Le jeu démarre : licence acceptée (« Package license accepted »), `xgameruntime.dll` chargée, ouverture de
-     `media\ui\fonts.zip`.
-   - Puis il affiche « Avertissement de compatibilité de Forza Horizon 6 » : *« Votre carte graphique n'est pas
-     prise en charge »*.
-   - Avec D3DMetal 3.0, le code est **FH205**. Avec D3DMetal 4.0b3, c'est **FH206**. La boîte n'a que les
-     boutons « Quitter » et « En savoir plus ».
+### Phase 1 : mission et premier diagnostic
+
+- Mission initiale : faire démarrer FH6 Store sur macOS ; symptômes : `SIGILL`, `xgameruntime.dll` jamais
+  chargée, `GLOBALROOT`, tuer le jeu à 14 s (`diag-codebytes.sh` de l'utilisateur).
+- Cahier des charges détaillé, règles du §1.1. Un dépôt a été cloné, des docs écrites
+  (`README.md`, `docs/ANALYSE-FH6-STORE-MACOS.md`, `docs/TUTORIEL-TEST-MAC.md`).
+- **Établi** : les `SIGILL` (valeur de retour `ffffffff` du gestionnaire VEH = `EXCEPTION_CONTINUE_EXECUTION`)
+  sont le **mécanisme normal de la protection** (sonde : `ud2`, `hlt`, `int3` sont livrés correctement sur le
+  Mac, 20 µs par piège). Pas la cause du blocage.
+
+### Phase 2 : le vrai blocage initial, la relecture de l'exe
+
+- **Problème** : sur macOS, xodus utilise `tempfile()` (fichier supprimé aussitôt créé), Ferestre 0009 rouvre le
+  descripteur via `/proc/self/fd` **qui n'existe pas sur macOS**. Toutes les ouvertures partagent **une seule
+  position de lecture**. Forza relit trois fois son propre `.exe` pour en vérifier l'empreinte : dès la
+  deuxième relecture il lit **0 octet**, l'empreinte est fausse, le jeu s'arrête lui-même avant de charger
+  `xgameruntime.dll`.
+- **Preuve** : `tools/selfread/selfread.c` (sonde Windows qui rejoue le contrôle) lancée par
+  `tools/mapfd_run.py` : **4 échecs avant correctif, 0 après**.
+- **Correctifs** :
+  - `patches/wine/0001-ntdll-macos-reopen-mapped-image-by-path.patch` : sur macOS, rouvrir le fichier par son
+    nom (`fcntl(F_GETPATH)`) en vérifiant `st_dev`/`st_ino`. Appliqué sur le Mac par
+    `tools/mac_apply_wine_fix.sh` (+ `tools/mac_replace_mapped_fd.py`, remplacement par nom de fonction car
+    `patch` échouait sur son `loader.c`). Sauvegardes `.pre-fh6-reopen.bak` ; `--undo` disponible.
+  - `patches/xodus-cli/0001-macos-keep-decrypted-image-named-on-ramdisk.patch` : xodus garde le fichier déchiffré
+    nommé jusqu'à la fin de Wine, puis le supprime. Appliqué par `tools/mac_apply_xodus_fix.sh`
+    (+ `tools/mac_replace_make_temp_file.py`, **deux variantes** de `run.rs` gérées). Sauvegarde
+    `.pre-fh6-named.bak`.
+- **Obstacles rencontrés** (à connaître) : macOS efface `DYLD_*` au lancement de `/usr/bin/python3` (le script
+  passe `DYLD_LIBRARY_PATH` lui-même) ; fenêtre Mono/Gecko invisible qui bloque la création du préfixe
+  (`WINEDLLOVERRIDES=mscoree,mshtml=` + `pkill`) ; `assert.h` introuvable (**`SDKROOT` via `xcrun`**) ; aucun
+  `BlackwellLauncher.app` (on corrige directement le `xodus-cli` du dossier de travail) ; `cmake`/`protoc`
+  absents du PATH.
+- **Inventaire** (`tools/check_runtime.py`) : 0006, 0009, 0010, 0013, retrait GlobalRoot de Proton, concrt140 0015
+  présents ; empreintes concrt `f9aff5d6…`, `xgameruntime.so` `9028b263…`.
+
+### Phase 3 : première fois que le jeu va loin, et une trace qui plante Wine
+
+- Le jeu charge, puis « Unhandled page fault on read access to 0000000003260000 (thread 0114) » : **c'est la trace
+  locale `FHTRACE` de `call_vectored_handlers`** (`dlls/ntdll/exception.c`, pas du code Wine) qui lisait
+  **24 cases de pile au-delà de `Tib.StackBase`**.
+- **Correctif** : `tools/mac_fix_vectored_trace.py` / `.sh` : trace bornée, active seulement avec `+seh`, et
+  tolère un `RIP` bas (`< 0x10000`). Reconstruit **`ntdll.dll`** (PE). Sauvegarde `.pre-fh6-trace.bak`.
+  (Premier essai : `x86_64-w64-mingw32-gcc` introuvable → le script trouve `llvm-mingw` dans `$WORK`.)
+
+### Phase 4 : un gestionnaire d'exceptions absurde
+
+- « Unhandled page fault on execute access to `0020019008070C10` » ; message
+  « calling personality routine in system library not supported yet ».
+- **Cause** : pour une **frame sans module** (code généré à l'exécution), l'unwinder de macOS inventait une
+  personality routine ; Wine gardait le contexte bidon.
+- **Correctif** : `tools/mac_fix_leaf_unwind.py` / `.sh` (marqueur `fh6: leaf unwind`) : dérouler la frame comme
+  une fonction feuille (`rip = [rsp]`, `rsp += 8`), comme Windows. Le patch 0017 de Highball est un **autre** sujet.
+- **Preuve** : le saut absurde a disparu du log.
+
+### Phase 5 : appel à l'adresse 0 dans D3DMetal ; la matrice GPTK
+
+- **Symptôme** : `Unhandled page fault on read access to 0000000000000000`, thread principal, `rip=0`.
+- **Diagnostic en entonnoir** :
+  - `tools/mac_trace_null_call.py` / `.sh` : `dladdr()` dans le `segv_handler` unix → l'appel vient de
+    `lib64/apple_gptk/wine/x86_64-unix/d3d12.so`, fonction **`WineMonitor::Init()`** (puis
+    `WineMonitor::QueryDescription`), appelée par `WineOS::Init()`. Sauvegarde `.pre-fh6-nullcall.bak`.
+  - `tools/mac_symbolize_null.sh`, `tools/mac_check_gptk_symbols.sh`, `tools/mac_gptk_slot*.sh`,
+    `tools/mac_gptk_dispatch.sh`, `tools/mac_gptk_flow*.sh`, `tools/mac_cx_d3dm_hook.sh` : **la table interne
+    `gWin32Dispatch` de D3DMetal est vide**, donc `WineMonitor::Init` appelle un pointeur NULL
+    (`NtUserEnumDisplayMonitors` n'est pas résolu). Tous les symboles attendus (`macdrv_functions`,
+    `NtUser*`, `ntdll_get_*`) **existent** dans le Wine de l'utilisateur comme dans celui de CrossOver : ce n'est
+    pas un symbole manquant. Hypothèses écartées par le test : shim de l'utilisateur, `D3DM_WINE_UNIX_CALL`.
+  - **Reproduction sans le jeu** : `tools/d3d12probe/` (+ `tools/mac_d3d12_probe.sh`) appelle
+    `CreateDXGIFactory2`, `D3D12CreateDevice`, `D3D12GetInterface` un par processus. Résultat prouvé :
+    `CreateDXGIFactory2` OK (adaptateur vu) ; **`D3D12CreateDevice` plante** avec la copie GPTK4 du moteur.
+  - **Matrice** `tools/mac_d3d12_matrix.sh` : (1) comme le jeu ❌, (2) sans shim ❌, (3) **ton Wine + le d3d12 de
+    CrossOver.app ✅ `D3D12CreateDevice` réussit**, (4) tout CrossOver.app ✅.
+- **Conclusion prouvée** : la copie GPTK4 des d3d12 du moteur ne va pas avec ce Wine ; ceux de CrossOver.app
+  oui. → `FH6_CX_GPTK=1` dans le lanceur.
+- `tools/mac_d3d12_features.sh`, `tools/mac_d3d12_mix.sh`, `tools/mac_gptk4_inventory.sh` : D3DMetal **3.0 =
+  shader model 6.6 max** ; les d3d12 de CrossOver + D3DMetal **4.0b3 = 6.8** (`FH6_D3DM4=1`).
+
+### Phase 6 : l'écran de démarrage, et le message « Installation path is too long »
+
+- Le jeu affiche son image de démarrage (voiture rouge) et une **mini fenêtre en forme de pilule** (point rouge,
+  trait blanc). Le menu « Window » la nomme **« Forza Horizon »** (la grande : « Forza Horizon 6 »).
+- Pour lire son texte sans la voir : `tools/mac_trace_msgbox.py` / `.sh` (ajoute un `ERR` dans
+  `MSGBOX_OnInit`, `dlls/user32/msgbox.c`, reconstruit **`user32.dll`**, sauvegarde `.pre-fh6-msgbox.bak`).
+  Les traces `+win` et `+dialog` donnent aussi la création des fenêtres.
+- **Texte lu** : *« Installation path is too long. Forza Horizon is currently installed at: Z:\…\gamefarm-audit.
+  Please move your Forza Horizon installation to a shorter path. … Forza Horizon will now quit. »*
+- **Cause** : dossier d'installation de plus d'une centaine de caractères.
+- **Premier essai** : lien symbolique `~/FH6` → **échec** (le log montre toujours le chemin long) car
+  **xodus résout les liens**. **Correctif réel** : `tools/mac_move_short.sh` **renomme** le dossier en `~/FH6`
+  (même disque, aucune copie, vérifié par `stat -f %d`) et laisse un **lien à l'ancien emplacement** (pour tous
+  les anciens scripts). `--undo` fourni. Le jeu voit `Z:\Users\alexandre\FH6\forzahorizon6.exe`.
+
+### Phase 7 : boîtes de dialogue illisibles (« pilules », boutons vides)
+
+- Cause en deux temps :
+  1. `share/wine/fonts` était **vide** dans le moteur → `tools/mac_fix_fonts.sh` copie les 67 polices Wine de
+     CrossOver.app (`--undo` : retire seulement ce qui a été copié). **Insuffisant.**
+  2. `tools/fontprobe/` + `tools/mac_font_probe.sh` : `GetDialogBaseUnits = 0`, métriques à 0, **0 famille de
+     polices** → Wine compilé **sans FreeType** (`config.h` : `/* #undef HAVE_FT2BUILD_H */`).
+- **Correctif final (prouvé)** : `tools/mac_enable_freetype.sh`.
+  - **Pourquoi pas `configure`** : il échoue sur ce Mac (« Your bison version is too old », bison 2.3 de macOS).
+    Le script **modifie donc `config.h` et le `Makefile` à la main** (trois réglages exacts de configure) :
+    `#define HAVE_FT2BUILD_H 1`, `#define SONAME_LIBFREETYPE "libfreetype.6.dylib"`, et
+    `FREETYPE_CFLAGS = -I<en-têtes>` (+ les `HAVE_FREETYPE_*_H` optionnels dont l'en-tête existe).
+  - **En-têtes** : pas de Homebrew requis. Le script télécharge le **tarball officiel FreeType 2.13.3**
+    (`download.savannah.gnu.org`, repli SourceForge), **vérifie le SHA-256**
+    `0550350666d427c74daeb85d5ac7bb353acba5f76956395995311a9c6f063289`, et ne garde que le dossier `include`
+    dans `$WORK/freetype-headers/freetype-2.13.3/include`.
+  - **Bibliothèque** : celle de CrossOver.app (`lib64/libfreetype.6.dylib`, **x86_64** comme le Wine ; Wine la
+    charge par `dlopen`, sans édition de liens).
+  - **Recompilation** : `win32u.so` seulement. Il faut **`SDKROOT`** (sinon `math.h` introuvable) **et `CPATH`**
+    (le `Makefile` de cet arbre n'applique pas `FREETYPE_CFLAGS` à `freetype.c` : « ft2build.h not found »).
+  - **Piège de script déjà corrigé** : « already enabled » signifie maintenant « le `win32u.so` **installé**
+    contient `libfreetype` », pas « `config.h` est modifié » (un essai raté avait laissé `config.h` modifié).
+  - **Preuve** : `GetDialogBaseUnits = 00100008`, `SYSTEM_FONT … height=16`, `message font … height=13
+    avewidth=5`, **`font families seen by GDI: 968`** (Wine charge les polices macOS, ex. Tahoma).
+  - Sauvegardes : `config.h`, `Makefile`, `config.status`, `win32u.so` en `.pre-freetype.bak`. `--undo` fourni.
+
+### Phase 8 : l'avertissement de compatibilité FH205 / FH206 (le blocage principal)
+
+- Boîte **« Avertissement de compatibilité de Forza Horizon 6 »** : *« Votre carte graphique n'est pas prise en
+  charge (code : FH205). »* ; plus tard FH206 ; en plus *« Impossible de détecter la version du pilote
+  graphique. Vous pouvez continuer, mais… »* (celle-là n'est qu'un avertissement). Boutons : **Quitter** et
+  **En savoir plus** (pas de « Continuer » quand FH205/FH206 est présent).
+- **Chronologie** : FH205 avec D3DMetal 3.0 (Intel Arc A750 présentée) ; FH206 avec D3DMetal 4.0b3.
+- `tools/gpuprobe/` + `tools/mac_gpu_probe.sh` : ce que Windows expose. Résultat prouvé : DXGI montre la carte
+  présentée (NVIDIA) avec une version de pilote illisible (`65535.65535.65535.65535`), mais
+  `EnumDisplayDevices` montre **« Apple M5 Pro »** et le registre/WMI gardent `PCI\VEN_106B&DEV_03F2` (Apple).
+- Changer seulement le nom de la carte (Intel → NVIDIA) **n'a pas suffi** : il faut le **shim** (phase 10).
+
+### Phase 9 : l'examen de Highball (l'élément clé)
+
+À la demande de l'utilisateur, lecture de **https://github.com/gauthierpiarrette/highball-engine** (patches
+Wine), **highball** (`spike/tsshim/d3d12.c`) et **highball-db** (recette `forza-horizon-6.json`), plus un zip
+fourni (`highball-engine-main.zip`, **identique** au clone : `diff -rq` vide). Voir §7 pour le détail.
+
+Faits établis :
+- **Highball lance l'édition Steam**, sur un Mac mini M4 de base, **macOS 27 obligatoire** (D3DMetal 4 beta).
+  Performances annoncées : 28 fps (Élevé natif) → 50 fps (Très bas + FSR Équilibré), 1080p.
+- Le blocage FH205/FH206 est dû à un **écart de shader model** : le jeu demande un modèle que D3DMetal ne
+  connaît pas, `CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL)` renvoie `E_INVALIDARG`. Le **shim** redemande
+  avec des valeurs plus basses et renvoie le plus haut modèle supporté (comportement du runtime Windows).
+- Le même shim **saute un `ResolveSubresource` depuis une texture de profondeur multisample** (assertion Metal
+  qui figeait le jeu à la sélection du personnage) et **écrit explicitement les offsets
+  `D3D12_APPEND_ALIGNED_ELEMENT`** (correction du 2026-10-20).
+- **Le GPU présenté** : le Reddit (Highball 0.10.10) dit **Intel Arc A750** (`0x8086`/`0x56a1`) ; la
+  **recette actuelle** dit **NVIDIA GeForce RTX 4070** (`0x10de`/`0x2786`), avec cette explication : « D3DMetal se
+  présente comme une carte AMD par défaut, le jeu prend alors un chemin réservé AMD et plante (dialogue FHE21) ;
+  on présente donc une NVIDIA, ce qui débloque aussi Reflex et DLSS via MetalFX ». Les deux évitent le crash ;
+  **NVIDIA est la plus récente**. Défaut du lanceur : NVIDIA (`FH6_GPU=intel` pour l'autre).
+- Patches de Highball **étiquetés FH6** : 0017, 0018, 0019, 0022, 0023.
+
+### Phase 10 : application de la solution de Highball
+
+- **Bug trouvé** : avec `FH6_CX_GPTK=1`, le lanceur faisait `unset HB_D3D12_REAL` et pointait vers le d3d12
+  de CrossOver **sans shim** : le shim n'était donc **jamais chargé**. Corrigé dans `mac_launch_fh6.sh`.
+- **Shim** : `tools/tsshim/d3d12.c` + `d3d12.def` (copiés **tels quels** de Highball, GPL-3.0,
+  `tools/tsshim/ORIGIN.md`). `tools/mac_setup_tsshim.sh` le compile (llvm-mingw), le marque « Wine builtin DLL »,
+  copie le d3d12 de CrossOver en **`apd12.dll`** (nom d'export interne changé à `apd12.dll`), crée le lien
+  `apd12.so` → `d3d12.so` de CrossOver, dans `$ENGINE/renderers/d3dmetal-tsshim-hb/wine`
+  (dossier neuf ; `--undo` le supprime). `tools/pe_tools.py` (port de `mark-builtin.py` et de
+  `PEExportName.swift`) : `mark-builtin` (octets `Wine builtin DLL\0` à l'offset 0x40) et `rename-export`
+  (testé sur une vraie DLL mingw).
+- **Patches Wine** (`tools/forza-patches/`, GPL-3.0, `ORIGIN.md`) appliqués par `tools/mac_apply_forza_patches.sh` :
+  0017, 0018, 0019 (obligatoires) ; 0020, 0022, 0023, 0024, 0025 (au mieux). **Restauration par patch** : un
+  `.rej` ou un échec de build annule **seulement les fichiers de ce patch**. **Détection « déjà présent »** par
+  marqueur dans la source.
+- **Surprise sur 0024** : « 5 out of 5 hunks ignored » ne voulait **pas** dire « refusé » : le code de 0024 était
+  **déjà dans l'arbre CrossOver** de l'utilisateur (`packages_key_name`, `GetPackagesByPackageFamily` qui lit
+  le registre, `PackageFullNameFromId`, `GetPackagePath`). On l'a gardé (demande de l'utilisateur) ; le script
+  détecte maintenant la présence.
+- **Résultat prouvé** : après ces changements, **la boîte FH205/FH206 a disparu**, 0 piège `c000001d`, le jeu
+  charge `sl.reflex.dll` (NVIDIA Reflex, activé **parce que** la carte présentée est NVIDIA), l'audio, puis tourne
+  sans arrêt volontaire. Un premier run de 541 s a été **arrêté par l'utilisateur** (« rien ne bouge »), un
+  second de 77 s dont la cause de fin n'a pas été confirmée (l'utilisateur interrompait souvent). **Puis le jeu s'est lancé.**
+
+### Phase 11 : épisode « identifiants matériels » (à connaître pour le cadre)
+
+Quand l'utilisateur a demandé de contourner l'avertissement de compatibilité **avant** d'avoir montré Highball,
+l'IA de l'époque a **refusé de fabriquer de fausses informations matérielles** (identifiants de carte, version
+de pilote) et a proposé Xbox Cloud Gaming ; un résumé de réponse a été coupé par le classifieur de sécurité. La
+position de l'utilisateur était qu'il autorisait ce travail. Ensuite, l'utilisateur a fourni le dépôt et la
+recette **publiés** par l'auteur de Highball et demandé d'**aligner exactement** la configuration dessus ; c'est ce
+qui a été fait (identifiants GPU de la recette + shim + patches). **Chaque IA décide pour elle-même** de ce
+qu'elle accepte de faire sur ce point. Le projet **ne modifie pas le binaire du jeu, la licence ni l'anti-triche**.
+
+### Phase 12 : le jeu se lance, la boîte « Game Saves »
+
+- Capture de l'utilisateur : une scène d'autoroute derrière une boîte **« Game Saves »** avec une icône
+  d'avertissement et **trois boutons blancs vides** (police absente à ce moment-là).
+- **Texte lu dans le log** : *« Cloud save synchronization failed. Retry? / Yes: retry. No: play with local saves
+  offline. Cancel: stop. »* (légende de 102 caractères). C'est un `MessageBox` **Oui / Non / Annuler**.
+  **Ordre Windows** : gauche = Oui, **milieu = Non (jouer hors ligne)**, droite = Annuler (arrête le jeu).
+- La boîte apparaît **48 fois** dans un log, par **plusieurs threads** (0170, 0174, 017c, 0178, 0184, 018c, …) :
+  c'est **une boucle**, pas un nombre fini.
+- Aucune ligne de connexion Xbox (`microsoft.com/link`, `device code`, `XSTS`, `xbl`…) dans ce log.
+- **L'utilisateur a signalé que la boîte « réapparaît »** après un clic. Il n'a **pas encore dit** si, en
+  recliquant sur « No », il arrive au menu.
+- Ensuite FreeType a été activé (phase 7).
 
 ---
 
-## 5. Où le travail s'arrête, et pourquoi
+## 6. Inventaire complet des outils du dépôt
 
-Le dernier blocage est **le contrôle de compatibilité matérielle du jeu lui-même** (FH205 ou FH206).
-
-- Ce n'est pas un bug de Wine.
-- Un essai de présenter une autre carte graphique au jeu a été fait, puis retiré : il ne changeait rien. Les
-  réglages d'origine de l'utilisateur ont été remis. Il s'agit des variables `D3DM_*` de son lancement, reprises
-  de la recette de Highball (voir §7).
-- L'utilisateur autorise à travailler sur ce contrôle. L'IA précédente a refusé de le faire : c'est sa limite
-  à elle (voir §1).
-
----
-
-## 6. Ce qu'il reste de légitime à faire
-
-1. **FreeType.**
-   - Reconfigurer le build Wine avec FreeType : en-têtes FreeType sur le Mac (par exemple Homebrew `freetype`),
-     puis `configure` avec `FREETYPE_CFLAGS` et `FREETYPE_LIBS`.
-   - Ensuite, recompiler au minimum `dlls/win32u/win32u.so`.
-   - Vérifier avec `bash tools/mac_font_probe.sh` : il faut `GetDialogBaseUnits` différent de 0 et des familles
-     de polices supérieures à 0.
-   - Toujours faire une sauvegarde `.bak` du `win32u.so` installé. Attention : un `configure` peut déclencher
-     une recompilation longue.
-2. **Nettoyage des diagnostics**, une fois le travail fini, en suivant ces étapes :
-   - Retirer `FHTRACE`, `FH6 null call` et `FH6 message box`, avec le `--undo` de chaque script :
-     - `tools/mac_trace_msgbox.sh --undo` ;
-     - `tools/mac_trace_null_call.sh --undo` ;
-     - `tools/mac_fix_vectored_trace.sh --undo`.
-   - Garder les correctifs fonctionnels : wine 0001, xodus 0001 et la leaf-unwind.
-3. **Doc.** Tenir à jour `README.md` et la section 7 de `docs/ANALYSE-FH6-STORE-MACOS.md`.
-
----
-
-## 7. Références externes
-
-- Highball fait tourner **la version Steam** de FH6 sur un Mac mini M4, avec macOS 27, Wine 11 (moteur r18)
-  et D3DMetal 4. Ses notes indiquent aussi :
-  - la recette présente une carte Intel ;
-  - son mainteneur a corrigé dans sa couche DirectX 12 un écart de shader model qui faisait afficher au jeu
-    « carte graphique non prise en charge » ;
-  - le jeu demande une connexion Xbox avec un code.
-  - Liens : [notes de version de la 0.10.9](https://github.com/gauthierpiarrette/highball/releases/tag/v0.10.9),
-    [issue #319](https://github.com/gauthierpiarrette/highball/issues/319).
-- Ce que l'utilisateur peut faire pour jouer : Xbox Cloud Gaming (Game Pass Ultimate, dans le navigateur), ou
-  la version Steam avec Highball. Sa version Microsoft Store n'est pas prise en charge par Highball.
-
----
-
-## 8. Plan des outils du dépôt
+**Pipeline principal**
 
 | Fichier | Rôle |
 |---|---|
-| `tools/mac_all.sh` | Tout-en-un : correctifs, lancement et rapport |
-| `tools/mac_launch_fh6.sh` | Lancement avec les variables d'environnement, puis résumé en un seul passage sur le log |
-| `tools/mac_apply_wine_fix.sh`, `tools/mac_replace_mapped_fd.py` | Correctif Wine 0001 (`ntdll.so`) |
-| `tools/mac_apply_xodus_fix.sh`, `tools/mac_replace_make_temp_file.py` | Correctif xodus 0001 |
-| `tools/mac_fix_vectored_trace.*` | Trace de pile bornée ; reconstruit aussi `ntdll.dll` (PE) |
-| `tools/mac_fix_leaf_unwind.*` | Déroulé « leaf » pour les frames sans module |
-| `tools/mac_trace_null_call.*` | Diagnostic `dladdr` de l'appel à l'adresse 0 (`ntdll.so`) |
-| `tools/mac_trace_msgbox.*` | Diagnostic : titre et texte des boîtes de message (`user32.dll`) |
-| `tools/mac_fix_fonts.sh` | Copie les polices de Wine depuis CrossOver.app |
-| `tools/mac_move_short.sh` | Renomme le dossier du jeu en `~/FH6`, avec un lien à l'ancien chemin |
-| `tools/d3d12probe/`, `tools/mac_d3d12_*.sh` | Tests DirectX 12 sans le jeu (création, matrice, capacités) |
-| `tools/fontprobe/`, `tools/mac_font_probe.sh` | Test des polices GDI |
-| `tools/gpuprobe/`, `tools/mac_gpu_probe.sh` | Ce que Windows expose de la carte graphique (lecture seule) |
-| `tools/selfread/`, `tools/mapfd_run.py` | Sonde de relecture de l'exe déchiffré |
-| `tools/check_runtime.py` | Inventaire des patches présents dans un Wine installé |
-| `tools/mac_gptk*.sh`, `tools/mac_cx_d3dm_hook.sh`, `tools/mac_symbolize_null.sh`, … | Analyses ponctuelles de D3DMetal (lecture seule) |
+| `tools/mac_all.sh` | Tout-en-un : correctifs + lancement + rapport + presse-papiers |
+| `tools/mac_launch_fh6.sh` | Lancement (variables §4.2), résumé en un passage (`out/fh6-small.log`, `out/fh6-counts.txt`) |
+| `tools/mac_exit_report.sh` | Pourquoi le jeu a quitté (messages Xbox, boîtes, 50 dernières lignes du thread) |
+| `tools/mac_collect_crash_info.sh` | Extraits de code Wine et de log pour un plantage |
+| `tools/mac_winlist.sh`, `tools/winlist/` | Liste les fenêtres du jeu (**n'a rien affiché** pendant la session : ne pas s'y fier) |
+
+**Correctifs fonctionnels (à garder)**
+
+| Fichier | Contenu | Cible installée |
+|---|---|---|
+| `tools/mac_apply_wine_fix.sh`, `mac_replace_mapped_fd.py`, `patches/wine/0001-…` | Relecture de l'image par `F_GETPATH` | `ntdll.so` |
+| `tools/mac_apply_xodus_fix.sh`, `mac_replace_make_temp_file.py`, `patches/xodus-cli/0001-…` | Fichier déchiffré nommé | `xodus-cli` |
+| `tools/mac_fix_leaf_unwind.*` | Déroulé « leaf » | `ntdll.dll` (PE) |
+| `tools/mac_fix_vectored_trace.*` | Trace de pile bornée | `ntdll.dll` (PE) |
+| `tools/mac_move_short.sh` | Dossier du jeu → `~/FH6` | — |
+| `tools/mac_fix_fonts.sh` | Copie les polices Wine de CrossOver.app | `share/wine/fonts` |
+| `tools/mac_enable_freetype.sh` | FreeType dans `win32u.so` | `win32u.so` |
+| `tools/mac_setup_tsshim.sh`, `tools/tsshim/`, `tools/pe_tools.py` | Shim DX12 de Highball + apd12 | `renderers/d3dmetal-tsshim-hb` |
+| `tools/mac_apply_forza_patches.sh`, `tools/forza-patches/*.patch` | Patches Highball 0017–0020, 0022–0025 | `kernelbase.dll`, `ntdll.so`, `advapi32.dll`, `winemac.so`, `mmdevapi.dll`, `winecoreaudio.so`, `kernel32.dll`, `ntdll.dll` |
+
+**Diagnostics (retirables ; chacun a un `--undo`)**
+
+| Fichier | Ajoute dans Wine |
+|---|---|
+| `tools/mac_trace_msgbox.*` | `FH6 message box caption/text` dans `user32.dll` (utile : **à garder** tant qu'on lit des boîtes) |
+| `tools/mac_trace_null_call.*` | `FH6 null call: stack[n]=…` dans `ntdll.so` (unix `segv_handler`) |
+
+**Sondes sans le jeu**
+
+`tools/d3d12probe/` (+ `mac_d3d12_probe.sh`, `mac_d3d12_matrix.sh`, `mac_d3d12_features.sh`, `mac_d3d12_mix.sh`) ;
+`tools/fontprobe/` (+ `mac_font_probe.sh`) ; `tools/gpuprobe/` (+ `mac_gpu_probe.sh`) ;
+`tools/selfread/` (+ `mapfd_run.py`) ; `tools/check_runtime.py`.
+
+**Analyses de D3DMetal (lecture seule)** : `mac_gptk_slot.sh`, `mac_gptk_slot2.sh`, `mac_gptk_dispatch.sh`,
+`mac_gptk_flow.sh/.py`, `mac_gptk_flow2.sh/.py`, `mac_check_gptk_symbols.sh`, `mac_cx_d3dm_hook.sh`,
+`mac_symbolize_null.sh`, `mac_gptk4_inventory.sh`, `mac_bad_handler_report.py`, `mac_null_call_report.py`,
+`mac_msgbox_text.sh`.
+
+---
+
+## 7. Highball : ce qui a été pris, et ce qui ne l'a pas été
+
+### 7.1 Sources (toutes publiques)
+
+- `https://github.com/gauthierpiarrette/highball-engine` : moteur Wine 11 = **sources CrossOver 26.3.0**
+  (CodeWeavers, LGPL) + 24 patches (`patches/`). Moteur Intel nommé `x64-crossover26.3-r*` ; la recette FH6
+  demande **r18**.
+- `https://github.com/gauthierpiarrette/highball` : `spike/tsshim/d3d12.c` (shim), `Scripts/build-tsshim.sh`,
+  `Scripts/mark-builtin.py`, `Sources/HighballKit/PEExportName.swift`.
+- `https://github.com/gauthierpiarrette/highball-db` : `recipes/games/forza-horizon-6.json`
+  (`lastVerified` 2026-10-05, M4, macOS 27.0, D3DMetal 4.0b2 ; **le shim du 2026-10-20** gère aussi 4.0b3).
+- **Licence : GPL-3.0.** Les fichiers copiés gardent cette licence et l'attribution (`ORIGIN.md`).
+
+### 7.2 Recette Highball (valeurs exactes)
+
+`sync = msync` (`WINEMSYNC=1`), `D3DM_VENDOR_ID=0x10de`, `D3DM_DEVICE_ID=0x2786`,
+`D3DM_DEVICE_DESCRIPTION="NVIDIA GeForce RTX 4070"`, moteur r18, D3DMetal 4, shim. Notes de la recette : macOS 27
+requis ; la copie protégée ouvre des fichiers par `\\.\GLOBALROOT\` ; premier démarrage ≈ **3 minutes** à
+« Optimizing for your PC » ; connexion Xbox **une fois** par code sur microsoft.com/link ; en jeu
+28 fps (Élevé) à 50 fps (Très bas + FSR).
+
+### 7.3 Liste du Reddit (« ce qu'il a fallu ») : état chez l'utilisateur
+
+| Élément | État |
+|---|---|
+| Protection via `\\.\GLOBALROOT\` | ✅ Ferestre 0009/0013 + correctif `F_GETPATH` |
+| GPU AMD par défaut → crash | ✅ GPU présenté NVIDIA (recette) |
+| Barrières DX12 améliorées (D3DMetal 4, macOS 27) | ✅ D3DMetal 4.0b3, macOS 27.0.1 |
+| `GetIntegratedDisplaySize` manquant | ✅ patch 0017 |
+| « 87 Go / 32 Go » mémoire | ✅ patch 0018 |
+| Gel à la sélection du personnage | ✅ shim (`ResolveSubresource`) |
+| FH206 / shader model inconnu | ✅ shim (`CheckFeatureSupport`) |
+| Code Xbox redemandé à chaque lancement | ✅ patch 0019 (mais voir « Game Saves » : la connexion n'est pas faite du tout) |
+| msync | ✅ |
+| **Steam dans le même préfixe** (« sans ça, le jeu se ferme après ~12 s ») | ⚠️ **Sans objet** : l'utilisateur a la version **Store** (xodus), le jeu ne se ferme pas à 12 s |
+
+### 7.4 Les patches de `highball-engine/patches/` (numérotés 0001 à 0025, 24 fichiers) : classement
+
+**Appliqués** (tous « FH6 » + ceux qui aident la version Store) : **0017, 0018, 0019, 0022, 0023** (FH6),
+**0020** (Retina, recadrage plein écran), **0024** (app packages ; **déjà dans l'arbre**), **0025**
+(crash E/S asynchrones).
+
+**Non appliqués, et pourquoi :**
+- 0001, 0002, 0006, 0007, 0010, 0021 : autres jeux/lanceurs (Warframe, Rockstar, Steam, Unity, OpenGL ES 2).
+- 0003, 0005, 0008, 0009, 0011, 0012, 0013, 0014, 0016 : modifient `ntdll/loader.c`, `signal_x86_64.c` et
+  `msync.c`, **où sont les patches Ferestre et les diagnostics** nécessaires à la version Store → risque de
+  conflit ; et aucun n'est étiqueté FH6.
+- 0015 : réglage audio CS2.
+
+### 7.5 Différences restantes avec Highball (à ne pas masquer)
+
+1. **Édition Store (xodus) vs Steam** : le jeu, la protection et l'identité Xbox diffèrent.
+2. **Moteur** : Highball livre un moteur construit par leur CI (CrossOver 26.3 + 24 patches + **FreeType**). Celui de
+   l'utilisateur est **construit à la main** (patches Ferestre + correctifs de ce dépôt + 8 patches Highball). Les
+   patches 0003/0005/0008… ne sont **pas** dedans.
+3. **Compilateur PE** : Highball note que **llvm-mingw « casse la connexion Steam »** (frankea, 2026-08-04) et
+   utilise **mingw-w64 gcc** ; l'utilisateur utilise llvm-mingw. Non démontré comme gênant pour la version Store.
+4. **D3DMetal 4.0 bêta 3** chez l'utilisateur, **bêta 2** chez Highball (le shim 20 oct couvre les deux).
+
+---
+
+## 8. Fichiers modifiés, sauvegardes, retours arrière
+
+Toute modification crée `<fichier>.pre-<nom>.bak` **une seule fois** (la sauvegarde d'origine n'est jamais
+écrasée) :
+
+| Suffixe | Fichiers |
+|---|---|
+| `.pre-fh6-reopen.bak` | `dlls/ntdll/unix/loader.c`, `ntdll.so` installé |
+| `.pre-fh6-named.bak` | `crates/xodus-cli/src/commands/run.rs`, `xodus-cli` |
+| `.pre-fh6-trace.bak` | `dlls/ntdll/exception.c`, `ntdll.dll` installé |
+| `.pre-fh6-leaf.bak` | fichier source ntdll du déroulé, `ntdll.dll` |
+| `.pre-fh6-nullcall.bak` | `dlls/ntdll/unix/signal_x86_64.c`, `ntdll.so` |
+| `.pre-fh6-msgbox.bak` | `dlls/user32/msgbox.c`, `user32.dll` |
+| `.pre-forza.bak` | sources et DLLs des patches 0017–0025 |
+| `.pre-freetype.bak` | `include/config.h`, `Makefile`, `config.status`, `win32u.so` |
+
+**Attention au retour arrière :** plusieurs scripts reconstruisent **le même `ntdll.so` / `ntdll.dll`**. Annuler un
+ancien `.bak` écrase aussi les changements **plus récents** de ce fichier. Pour un retour complet, annuler dans
+l'ordre inverse (`freetype`, `forza`, `msgbox`, `nullcall`, `leaf`, `trace`, `reopen`).
+
+Autres retours arrière : `tools/mac_move_short.sh --undo`, `tools/mac_fix_fonts.sh --undo`,
+`tools/mac_setup_tsshim.sh --undo`, `tools/mac_enable_freetype.sh --undo`,
+`tools/mac_apply_forza_patches.sh --undo`.
+
+---
+
+## 9. Leçons, pièges opérationnels (à ne pas reproduire)
+
+- **`git pull -q` silencieux** : plusieurs fois, l'utilisateur a lancé l'**ancienne** version d'un script car le pull
+  n'avait pas encore récupéré le dernier commit. Vérifier avec `git pull 2>&1 | tail -4; git log --oneline -1`
+  et un `grep -c <marqueur> tools/<script>`.
+- **Une commande collée plusieurs fois à la suite** s'exécute plusieurs fois : demander `Ctrl+C` d'abord.
+- **Deux lancements en parallèle** (deux onglets) : le second **tue le Wine du premier et vide son log**
+  (`lines: 0`). Dire : un seul onglet, `pkill` d'abord.
+- **Ne pas utiliser `head` sur la sortie du test de polices** : l'ancien script y mélangeait des lignes `FHTRACE`.
+  Filtrer par mots-clés.
+- **Ne pas lancer un « grep » trop large** sur `out/fontprobe.log` : le niveau `+font` produit des milliers de
+  lignes ; chercher `GetDialogBaseUnits|families seen|ok=`.
+- Le rapport relisait le log 15 fois (35 millions de lignes) : corrigé, un seul passage.
+- **Run court ≠ plantage** : l'utilisateur coupe souvent lui-même. Demander.
+- **`mac_all.sh` redirige tout vers `out/report.txt`** et copie dans le presse-papiers : **ne pas le coller dans
+  le Terminal**.
+- **`bison`/`configure`** : ne pas relancer `configure` (bison 2.3). Le script FreeType n'en a pas besoin.
+- Les « pilules » ne sont **pas** un bug du jeu : c'est un symptôme de police absente.
+- La **sortie de `mac_apply_forza_patches.sh` dans `mac_all.sh` est filtrée** par un `grep` qui masque les lignes
+  `installed …` : pour voir ce qui est réellement installé, lire `out/forza-patches.log`.
+
+---
+
+## 10. Questions ouvertes et hypothèses (non prouvées)
+
+1. **« Game Saves » en boucle** : hypothèse, la synchro cloud échoue parce que la version Store lancée par xodus
+   n'a pas d'identité Xbox Live utilisable. Pistes à vérifier :
+   - cliquer **No** plusieurs fois (peut finir) ;
+   - **couper le Wi-Fi** avant de lancer (le jeu part parfois directement hors ligne) ;
+   - lire le log du Xbox runtime (`xgameruntime`, `XAL`, `xbl`) avec `+loaddll,err+all` pour voir ce qui échoue ;
+   - regarder comment **xodus** présente l'identité du paquet (Package license accepted → mais pas de jeton Xbox).
+2. **Les patches 0017–0019 sont-ils vraiment installés ?** Le jeu a dépassé l'ouverture de fenêtre (indice fort pour
+   0017), mais les lignes `installed …` ont été filtrées. À vérifier : `out/forza-patches.log` et les trois
+   marqueurs :
+   ```sh
+   W=/Users/alexandre/Documents/Codex/2026-10-19/goal-reprend-son-travail-on-invente/work/crossover-source/sources/wine
+   grep -c "stdcall GetIntegratedDisplaySize" $W/dlls/kernelbase/kernelbase.spec
+   grep -c phys_footprint $W/dlls/ntdll/unix/process.c
+   grep -c "ERROR_NOT_FOUND) ret = ERROR_SUCCESS" $W/dlls/advapi32/cred.c
+   ```
+3. **Reflex activé ≠ DLSS** : les modules `sl.*.dll` se chargent ; la recette dit que DLSS Super Resolution
+   exige « Enable DLSS (MetalFX) » côté Highball. Non exploré.
+4. **Performance** : jamais mesurée sur le Mac de l'utilisateur. Les traces lourdes la ruinent ; mesurer avec
+   `FH6_DEBUG="-all"`.
+5. **Shaders** : la première exécution compile des shaders (« ~3 minutes » chez Highball sur M4) ; chez
+   l'utilisateur, avec traces et Rosetta, c'est bien plus long. Le journal du shim (`HB_TSSHIM_DEBUG=1`) dit si
+   ça progresse.
+6. **Les « Skipping this font. »** (une douzaine) au chargement du préfixe : polices système que FreeType ne retient pas, sans gravité.
+7. **`winebth` : « failed to create driver » (`c00000e5`)** : bruit habituel, sans lien.
+
+---
+
+## 11. Plan pour la suite (dans l'ordre)
+
+1. **Relancer sans traces** (commande §4.1) et **regarder la boîte « Game Saves »** : les 3 boutons doivent
+   afficher *Yes / No / Cancel*. Capture d'écran demandée à l'utilisateur.
+2. Demander ce que donne **No (milieu)** répété : menu ? boucle sans fin ? combien de fois ?
+3. Selon le résultat :
+   - **menu atteint** → mesurer la performance (`FH6_DEBUG="-all"`), noter les réglages ; vérifier le son ;
+   - **boucle sans fin** → traiter la synchro cloud (§10, point 1), tester Wi-Fi coupé.
+4. **Vérifier l'état réel des patches** (§10, point 2) et corriger le filtre de `mac_all.sh` pour afficher
+   `installed …`.
+5. **Nettoyer les diagnostics** (quand tout marche) : `tools/mac_trace_null_call.sh --undo`, retirer les `FHTRACE`
+   de l'utilisateur si souhaité (ils sont à lui), garder `mac_trace_msgbox` tant qu'on lit des boîtes.
+6. **Documentation** : garder `README.md`, `docs/ANALYSE-FH6-STORE-MACOS.md` (section 7) et ce fichier à jour.
+7. Éventuellement : comparer avec la config Highball sur un point jamais vérifié (version exacte de CrossOver du
+   moteur, `compiler gcc vs llvm-mingw`).
+
+---
+
+## 12. Annexes
+
+### 12.1 Textes exacts des boîtes du jeu
+
+- *« Installation path is too long. Forza Horizon is currently installed at: Z:\…\gamefarm-audit  Please move
+  your Forza Horizon installation to a shorter path. Click Help for more details. Forza Horizon will now
+  quit. »* (310 caractères, légende « Forza Horizon »).
+- *« Nous avons détecté les problèmes matériels suivants : - Votre carte graphique n'est pas prise en charge
+  (code : FH205). [- Impossible de détecter la version du pilote graphique. Vous pouvez continuer, mais les
+  performances et la stabilité du jeu pourraient…] Cliquez sur En savoir plus ci-dessous pour avoir plus
+  d'infos sur ces codes d'erreur et la configuration requise pour ce jeu. »* Boutons : **Quitter**,
+  **En savoir plus**. Titre : « Avertissement de compatibilité de Forza Horizon 6 ». Codes vus : FH205 (D3DMetal 3),
+  FH206 (D3DMetal 4).
+- *« Cloud save synchronization failed. Retry? / Yes: retry. No: play with local saves offline. Cancel: stop. »*
+  Légende : « Game Saves ».
+- Autre code cité par la recette : **FHE21** (plantage du chemin AMD-only quand D3DMetal se dit AMD).
+
+### 12.2 Résultats chiffrés utiles
+
+- `selfread` : 4 échecs → 0 (relecture de l'exe).
+- `D3D12CreateDevice` : plante avec GPTK4 du moteur ; réussit avec les d3d12 de CrossOver (adaptateur
+  « Intel Arc A750 » puis « NVIDIA GeForce RTX 4070 » selon `FH6_GPU`, VRAM déclarée ≈ 38 Go).
+- Shader model : D3DMetal 3.0 → 6.6 ; 4.0b3 → 6.8.
+- `fontprobe` : avant `GetDialogBaseUnits=0`, 0 famille ; après `00100008`, **968 familles**.
+- Logs : 18 à 93 millions de lignes avec `+seh,+unwind` ; 80 000 à 175 000 lignes sans.
+- Un run de **689 s** (arrêt par l'utilisateur après la boîte « Installation path ») et un de **900 s** (limite du
+  script) ont eu lieu avec le chemin long puis le chemin court.
+
+### 12.3 Commande de vérification rapide de l'état de l'installation
+
+```sh
+cd ~/FORZA-LAUNCHER-FOR-MAC-BLACKWELL-PROJECT && git log --oneline -3 \
+ && ls ~/FH6 | head -3 && ls -ld /Users/alexandre/Documents/Codex/2026-10-19/goal-reprend-son-travail-on-invente/work/audit/gamefarm-audit \
+ && E=/Users/alexandre/Documents/Codex/2026-10-19/goal-reprend-son-travail-on-invente/work/crossover-source/out-x64/engine \
+ && ls $E/renderers/d3dmetal-tsshim-hb/wine/x86_64-windows $E/share/wine/fonts | head -8 \
+ && strings -a $E/lib/wine/x86_64-unix/win32u.so | grep -m1 libfreetype
+```
+
+### 12.4 Sécurité et confidentialité
+
+- Aucun jeton, mot de passe ni identifiant n'est dans le dépôt ni dans ce document.
+- Le jeton GitHub collé par erreur au début n'a pas été conservé ; l'utilisateur a été invité à le révoquer.
+- Les logs (`out/`) restent sur le Mac de l'utilisateur et **ne sont pas** dans le dépôt (ils contiennent des
+  chemins personnels).

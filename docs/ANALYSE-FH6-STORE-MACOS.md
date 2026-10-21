@@ -220,6 +220,11 @@ Chaque étape a été vérifiée sur le Mac de l'utilisateur. Les logs sont dans
 
 | Boîtes de dialogue en « pilule » / boutons vides (cause : Wine compilé sans FreeType) | `tools/mac_enable_freetype.sh` : `config.h` et `Makefile` modifiés directement (HAVE_FT2BUILD_H, SONAME_LIBFREETYPE, FREETYPE_CFLAGS), en-têtes FreeType 2.13.3 téléchargés avec vérification SHA-256, bibliothèque x86_64 de CrossOver.app, `win32u.so` recompilé (SDKROOT et CPATH nécessaires). Test `tools/fontprobe` : `GetDialogBaseUnits` 0 → `00100008`, métriques 0 → 13×5, familles de polices 0 → 968 | Corrigé. Retour arrière : `--undo` |
 
+| Examen de Highball (highball-engine, highball, highball-db ; GPL-3.0) | Highball fait tourner la version **Steam** de FH6 sur Mac. Cause de FH205/FH206 : écart de **shader model** (`CheckFeatureSupport(SHADER_MODEL)` → `E_INVALIDARG` avec D3DMetal). Solution : shim DX12 devant D3DMetal + patches Wine 0017–0019 (+ 0022/0023) + carte NVIDIA RTX 4070 présentée (recette actuelle ; Intel Arc A750 dans l'ancien Reddit) | `tools/tsshim/`, `tools/mac_setup_tsshim.sh`, `tools/forza-patches/`, `tools/mac_apply_forza_patches.sh` |
+| Bug du lanceur : `unset HB_D3D12_REAL` avec `FH6_CX_GPTK=1` | Le shim n'était jamais chargé | Corrigé : le shim passe devant le d3d12 de CrossOver |
+| Avec shim + patches | **La boîte FH205/FH206 disparaît**, 0 piège `c000001d`, `sl.reflex.dll` chargée (Reflex), le jeu tourne. L'utilisateur : « le jeux se lance » | — |
+| Boîte « Game Saves » (Yes/No/Cancel) | *« Cloud save synchronization failed. Retry? … No: play with local saves offline »*, **48 apparitions** (boucle), aucune connexion Xbox dans le log | **Ouvert** : voir `docs/PASSATION-IA.md` §10 et §11 |
+
 Le blocage décrit dans la mission (`xgameruntime.dll` jamais chargée) est levé. L'édition Store de FH6 démarre, sa licence est acceptée, elle charge son runtime Xbox, puis s'arrête sur son propre contrôle de compatibilité matérielle (FH205 avec D3DMetal 3.0, FH206 avec D3DMetal 4.0b3). Ce projet s'arrête là : il ne contourne ni la protection, ni la licence, ni ce contrôle.
 
 ### Pistes légitimes restantes
