@@ -3,6 +3,7 @@
 Faire démarrer **Forza Horizon 6, édition Microsoft Store / Xbox (MSIXVC)**, sur macOS avec Wine +
 Xodus + les patches Ferestre.
 
+- **Tutoriel pas à pas pour tester sur le Mac : [`docs/TUTORIEL-TEST-MAC.md`](docs/TUTORIEL-TEST-MAC.md)**
 - Analyse complète, preuves et limites : [`docs/ANALYSE-FH6-STORE-MACOS.md`](docs/ANALYSE-FH6-STORE-MACOS.md)
 - Correctifs : [`patches/`](patches/)
 - Outils de test sans le jeu : [`tools/`](tools/)
