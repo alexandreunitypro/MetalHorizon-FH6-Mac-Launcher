@@ -17,6 +17,6 @@ n=$(grep -n -m1 "Unhandled" "$L" | cut -d: -f1)
 [ -n "$n" ] && sed -n "$((n>25?n-25:1)),${n}p" "$L" | grep -v "FHTRACE\|ILLEGAL_INSTRUCTION\|c000001d\|call_vectored\|segv_handler\|dispatch_exception r\|sigsys" | cut -c1-200
 echo "== null call"
 grep -m12 "FH6 null call" "$L" | cut -c1-220
-python3 tools/mac_null_call_report.py "$L"
+bash tools/mac_symbolize_null.sh
 } 2>&1 | tee "$R"
 pbcopy < "$R" && echo "== RAPPORT COPIE : colle-le dans le chat (Cmd+V)"
