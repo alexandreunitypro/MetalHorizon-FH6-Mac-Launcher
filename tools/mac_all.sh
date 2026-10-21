@@ -7,6 +7,7 @@ R="$REPO/out/report.txt"; mkdir -p out
 {
 echo "== fixes"
 bash tools/mac_fix_leaf_unwind.sh 2>&1 | grep -E "STOP|done|already|updated|using|error" | tail -8
+bash tools/mac_fix_fonts.sh 2>&1 | tail -1
 bash tools/mac_trace_null_call.sh 2>&1 | grep -E "STOP|done|already|error" | tail -5
 echo "== game (max ${1:-150}s)"
 FH6_DEBUG="${FH6_DEBUG:-+timestamp,+loaddll,warn+process,warn+seh,+seh,+unwind,+win,+dialog,err+all}" bash tools/mac_launch_fh6.sh "${1:-150}" 2>&1 | sed -n '/== summary/,/-- last 25/p' | head -16
@@ -22,6 +23,7 @@ P=/Users/alexandre/Documents/Codex/2026-10-19/goal-reprend-son-travail-on-invent
 E=/Users/alexandre/Documents/Codex/2026-10-19/goal-reprend-son-travail-on-invente/work/crossover-source/out-x64/engine
 echo "prefix Fonts: $(ls "$P/drive_c/windows/Fonts" 2>/dev/null | wc -l | tr -d ' ') files; engine fonts: $(ls "$E/share/wine/fonts" 2>/dev/null | wc -l | tr -d ' ') files"
 grep -m5 -i "font" "$L" | grep -v ":seh:" | cut -c1-160
+bash tools/mac_msgbox_text.sh
 echo "== d3d12 loaded"
 grep -i "Loaded.*\(d3d12\|apd12\|dxgi\)" "$L" | sed 's/.*Loaded L"//; s/" at .*//' | sed 's#.*\\##' | head -6
 echo "== PE files naming Win32DispatchInit"
