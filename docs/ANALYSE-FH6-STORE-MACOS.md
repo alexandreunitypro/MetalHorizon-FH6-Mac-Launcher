@@ -218,6 +218,8 @@ Chaque étape a été vérifiée sur le Mac de l'utilisateur. Les logs sont dans
 
 | Jeu avec `FH6_CX_GPTK=1 FH6_D3DM4=1` | Même avertissement, avec le code **FH206** au lieu de FH205 : *« Votre carte graphique n'est pas prise en charge »* | Aucun : c'est le contrôle de compatibilité matérielle du jeu lui-même, et ce projet ne le contourne pas |
 
+| Boîtes de dialogue en « pilule » / boutons vides (cause : Wine compilé sans FreeType) | `tools/mac_enable_freetype.sh` : `config.h` et `Makefile` modifiés directement (HAVE_FT2BUILD_H, SONAME_LIBFREETYPE, FREETYPE_CFLAGS), en-têtes FreeType 2.13.3 téléchargés avec vérification SHA-256, bibliothèque x86_64 de CrossOver.app, `win32u.so` recompilé (SDKROOT et CPATH nécessaires). Test `tools/fontprobe` : `GetDialogBaseUnits` 0 → `00100008`, métriques 0 → 13×5, familles de polices 0 → 968 | Corrigé. Retour arrière : `--undo` |
+
 Le blocage décrit dans la mission (`xgameruntime.dll` jamais chargée) est levé. L'édition Store de FH6 démarre, sa licence est acceptée, elle charge son runtime Xbox, puis s'arrête sur son propre contrôle de compatibilité matérielle (FH205 avec D3DMetal 3.0, FH206 avec D3DMetal 4.0b3). Ce projet s'arrête là : il ne contourne ni la protection, ni la licence, ni ce contrôle.
 
 ### Pistes légitimes restantes
