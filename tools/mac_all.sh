@@ -15,6 +15,13 @@ echo "== crash"
 grep -n -m8 "Unhandled\|start_debugger\|personality routine\|unwinding as leaf\|terminating itself\|exe:4" "$L" | cut -c1-200
 n=$(grep -n -m1 "Unhandled" "$L" | cut -d: -f1)
 [ -n "$n" ] && sed -n "$((n>25?n-25:1)),${n}p" "$L" | grep -v "FHTRACE\|ILLEGAL_INSTRUCTION\|c000001d\|call_vectored\|segv_handler\|dispatch_exception r\|sigsys" | cut -c1-200
+echo "== d3d12 loaded"
+grep -i "Loaded.*\(d3d12\|apd12\|dxgi\)" "$L" | sed 's/.*Loaded L"//; s/" at .*//' | sed 's#.*\\##' | head -6
+echo "== PE files naming Win32DispatchInit"
+E=/Users/alexandre/Documents/Codex/2026-10-19/goal-reprend-son-travail-on-invente/work/crossover-source/out-x64/engine
+for f in "$E"/lib64/apple_gptk/wine/x86_64-windows/*.dll "$E"/renderers/d3dmetal-tsshim/wine/x86_64-windows/*.dll; do
+    c=$(strings -a "$f" | grep -c "Win32DispatchInit\|D3DMThreadInit"); [ "$c" != 0 ] && echo "$(basename "$f"): $c"
+done
 echo "== null call"
 grep -m12 "FH6 null call" "$L" | cut -c1-220
 bash tools/mac_symbolize_null.sh

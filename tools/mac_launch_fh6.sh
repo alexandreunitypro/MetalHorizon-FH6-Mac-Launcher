@@ -29,6 +29,8 @@ export WINEDLLOVERRIDES="concrt140,msvcp140,msvcp140_atomic_wait,vcruntime140,vc
 export DYLD_LIBRARY_PATH="$ENGINE/lib:/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/lib64:$GPTK"
 export DYLD_FRAMEWORK_PATH="$GPTK"
 export XODUS_RUNTIME_DIR=/private/tmp/xodus-runtime-test
+# FH6_NO_TSSHIM=1: test with Apple's own d3d12.dll instead of the d3dmetal-tsshim + apd12.dll
+if [ -n "${FH6_NO_TSSHIM:-}" ]; then unset WINEDLLPATH_PREPEND HB_D3D12_REAL; echo "tsshim disabled"; fi
 
 echo "== checks"
 python3 "$REPO/tools/check_runtime.py" "$ENGINE" | grep -A0 "F_GETPATH\|0009\|0013"
