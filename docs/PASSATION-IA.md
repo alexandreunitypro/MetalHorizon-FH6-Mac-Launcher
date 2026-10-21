@@ -22,14 +22,16 @@ c'est écrit « prouvé ».
 | Le jeu démarre ? | **Oui.** L'utilisateur a écrit « le jeux se lance 🎉 ». On voit la scène du jeu (autoroute) derrière une boîte de dialogue. |
 | Licence, protection, Xbox runtime ? | Prouvé : « Package license accepted », `xgameruntime.dll` chargée, fichier déchiffré servi (`image served: 4`), aucun arrêt volontaire du jeu. |
 | Contrôle de compatibilité matérielle (FH205 / FH206) ? | **Passé.** La boîte « Avertissement de compatibilité » a disparu avec le shim DirectX 12 de Highball (voir §7). |
-| Ce qui s'affiche maintenant | Boîte « **Game Saves** » : *« Cloud save synchronization failed. Retry? Yes: retry. No: play with local saves offline. Cancel: stop. »* Elle **revient en boucle** (48 apparitions dans un log). |
+| Sauvegardes cloud (compte Microsoft) ? | **Synchro PlayFab fonctionnelle** (`hr 0`). Pas encore vérifié : progression téléchargée, remontée à la fermeture normale, stabilité longue durée. [icex/ferestre](https://github.com/icex/ferestre) donne FH6 « playable » avec la synchro PlayFab native validée, même paquet 3.461.691.0. |
+| Ce qui s'affiche maintenant | **La boîte « Game Saves » a disparu** (21 octobre 2026, soir). Run de 360 s : `work_complete PlayFab operation 0 completed, hr 0`, aucune ligne `ui_failed`, aucun texte de boîte, pas d'arrêt anormal. L'utilisateur : « wesh ptn sa marche ». Causes trouvées et corrigées : voir la phase 13 (§5). |
 | Polices / boîtes illisibles ? | **Corrigé** (FreeType activé, `GetDialogBaseUnits` 0 → `00100008`, 968 familles de polices). **Pas encore revérifié en jeu** : l'utilisateur n'a pas encore relancé le jeu pour voir les trois boutons lisibles. |
-| Connexion Xbox (code microsoft.com/link) ? | **Jamais demandée** dans les logs. Hypothèse : la version Store lancée via xodus n'a pas d'identité Xbox Live complète, donc la synchro cloud échoue (d'où la boîte Game Saves). Non prouvé. |
-| Le jeu atteint le menu ? | **Inconnu.** L'utilisateur n'a pas encore dit ce que donne le clic sur « No » (bouton du milieu) répété. |
+| Connexion Xbox / compte Microsoft ? | **Oui, prouvé** : `xodus-service` (lancé par le lanceur) donne les jetons XSTS ; `xsts_token_once got a 2111-character token … (gamertag "<pseudo>")` ; le jeu affiche « Bienvenue, <pseudo> » ; login PlayFab réussi (`POST /Client/LoginWithXbox`, réponse 200). |
+| Le jeu atteint le menu ? / ses sauvegardes cloud sont-elles là ? | **À confirmer par l'utilisateur** (ce qu'il voit après la boîte, bouton « Continuer » avec la progression du compte). Les journaux disent seulement que la synchro PlayFab se termine sans erreur. |
 
-**Première chose à faire à la reprise :** demander à l'utilisateur ce qui se passe quand il clique sur **No**
-(milieu) dans « Game Saves » (menu atteint ? boucle sans fin ?), après avoir relancé le jeu avec les polices
-réparées. La commande est en §4.
+**Première chose à faire à la reprise :** demander à l'utilisateur ce qu'il voit en jeu après le démarrage (menu ? « Continuer » avec
+sa progression ? plantage ?) et le laisser **jouer** avec la commande « mode jeu » du `README.md`. **Fermeture** : quitter par le menu du
+jeu et attendre environ 30 s (envoi final des sauvegardes) ; ne pas tuer le Terminal. Si une boîte propose de choisir entre sauvegarde
+locale et cloud, choisir **Cloud**.
 
 **Ce qu'il ne faut pas refaire :** tout ce qui est en §5 est réglé et documenté ; ne pas re-diagnostiquer la
 relecture de l'exe, le déroulé SEH, le crash D3DMetal, le chemin long, les polices.
@@ -398,6 +400,57 @@ qu'elle accepte de faire sur ce point. Le projet **ne modifie pas le binaire du 
   recliquant sur « No », il arrive au menu.
 - Ensuite FreeType a été activé (phase 7).
 
+### Phase 13 : la boîte « Game Saves » est résolue (synchro cloud PlayFab fonctionnelle)
+
+**But de l'utilisateur** : « faire fonctionner ça avec ma sauvegarde que j'ai dans mon compte Microsoft ».
+
+**Résultat prouvé** (run de 360 s, `FH6_DEBUG="err+all,+pfxgamesave,warn+gdkc"`) : `work_complete PlayFab operation 0 completed, hr 0`,
+aucune ligne `ui_failed`, la section « MESSAGE BOX TEXT » du rapport est vide, aucun arrêt anormal. Auparavant la même opération finissait en
+`0x80004005` (puis `0x800704c7` après un clic sur Cancel).
+
+**Piste décisive** : la fiche `titles/9NR1R1XWLCNB.toml` du dépôt public `icex/ferestre` (commit `9ab17d7`, cloné pour lecture) dit FH6
+« playable » et « Native PlayFab cloud synchronization … passed » avec **le même paquet 3.461.691.0** sous Linux. Donc ce n'était pas une limite
+du jeu, mais une différence d'environnement. Le code de synchro (`dlls/xgameruntime/pfxgamesave.c`, patch Ferestre 0028) fait tourner une copie
+privée du `PlayFabGameSave.dll` du jeu dans le processus du jeu.
+
+**Chaîne de causes, dans l'ordre où elles ont été trouvées (toutes corrigées) :**
+
+1. **`xodus-service`** doit tourner pour donner les jetons Xbox : `tools/mac_xodus_service.sh` (lancé par `mac_launch_fh6.sh`, sauf
+   `FH6_NO_XODUS_SERVICE=1`). Preuve : `tools/mac_xodus_token_probe.py` (jeton de 2111 caractères, non affiché).
+2. **D'où vient la boîte** : une seule fonction, `ui_failed()` de `pfxgamesave.c`, appelée par la bibliothèque PlayFab du jeu avec `state 1`,
+   `hr 0x80004005` (E_FAIL). Même « No » (mode hors ligne) échouait : l'échec était donc local au login/à la lib, pas au compte.
+   Outil : `tools/mac_trace_cloudsave.sh` (ajoute une ligne `WARN` dans `ui_failed`, réversible).
+3. **GnuTLS absent du Wine maison** : `err:bcrypt:key_asymmetric_create no encryption support` (45 fois) ; `config.h` avait
+   `/* #undef SONAME_LIBGNUTLS */`. Correction : `tools/mac_enable_gnutls.sh` (même méthode que FreeType : en-têtes de Homebrew
+   `brew install gnutls`, `libgnutls.30.dylib` x86_64 de CrossOver.app chargée au lancement ; `bcrypt.so`, `secur32.so`, `crypt32.so` recompilés).
+   Effet : 0 erreur `bcrypt`, connexions TLS établies.
+4. **Le prefix garde des copies complètes des DLL builtin** (pas des « placeholders ») et **le jeu charge la copie du prefix**. Le prefix
+   contenait l'ancienne `xgameruntime.dll` (707 535 octets) : toutes les modifications faites dans le moteur étaient ignorées. Correction :
+   `tools/mac_sync_prefix_dll.sh --apply xgameruntime` (sauvegarde `.pre-sync.bak`, retour : `--undo`).
+5. **`winhttp.dll` périmée** (moteur et prefix, 1 122 304 octets, ne correspondait pas à la source). Symptôme isolé avec `tools/httpprobe` :
+   `WinHttpQueryHeaders(RAW_HEADERS_CRLF, buffer=NULL)` rendait FALSE avec `GetLastError() == 0` au lieu de `ERROR_INSUFFICIENT_BUFFER (122)`.
+   libHttpClient (PlayFab) teste exactement 122, abandonne la requête au `HEADERS_AVAILABLE` sans lire le corps, et renvoie E_FAIL.
+   Une **recompilation de la source non modifiée** corrige tout (sonde : `err=122` partout). Outil : `tools/mac_fix_winhttp_headers.sh`
+   (sauvegardes `.pre-qh.bak`, `--undo`). Il a aussi laissé dans `dlls/winhttp/request.c` une garde inoffensive conforme à Windows.
+
+**Outils ajoutés (lecture seule sauf indication)** : `mac_trace_cloudsave.sh` (modifie, réversible), `mac_enable_gnutls.sh` (modifie, réversible),
+`mac_sync_prefix_dll.sh` (modifie le prefix, réversible), `mac_fix_winhttp_headers.sh` (modifie, réversible), `httpprobe/` + `mac_http_probe.sh`
+(compare les DLL du prefix au moteur et rejoue la séquence WinHTTP du jeu), `mac_cloud_window.sh`, `mac_cloud_http.sh`, `mac_cloud_files.sh`,
+`mac_cloud_debugstr.sh`, `mac_cloud_logins.sh` (extraits de journal avec jetons masqués).
+
+**Pistes écartées (preuves)** : problème de fichiers (`fs_usage` : la bibliothèque ne crée aucun fichier sous `PFXGameSave/data`, elle charge
+seulement sa copie `pgs-….dll` ; la trace `+file` rend le jeu trop lent), messages de diagnostic de la bibliothèque (`+debugstr` : 6 lignes sans rapport),
+jetons ou réseau en général (TLS et login fonctionnaient ; c'était le code d'erreur de `winhttp`).
+
+**Points ouverts découverts en route** (voir aussi §10) :
+- 9 DLL du prefix diffèrent encore du moteur (`tools/mac_http_probe.sh`) : `advapi32`, `kernelbase`, `ntdll`, `user32` (moteur plus récent : les patches
+  0019 / 0024 / 0025 ne sont peut-être pas actifs à l'exécution) ; `concrt140`, `msvcp140`, `msvcp140_atomic_wait`, `vcruntime140`, `vcruntime140_1`
+  (natives voulues par `WINEDLLOVERRIDES`, normal).
+- `xodus-service` journalise `Failed to read magic: early eof` toutes les quelques secondes pendant que le jeu tourne (connexions qui raccrochent
+  sans rien envoyer). Origine inconnue, sans effet visible.
+- Le crash `page fault` / erreurs Metal `sv_shadingrate0` vu plus tôt et l'avertissement FH302 (« version du pilote graphique ») n'ont pas été revus
+  depuis. Le dernier run de 360 s n'a pas planté.
+
 ---
 
 ## 6. Inventaire complet des outils du dépôt
@@ -443,6 +496,8 @@ qu'elle accepte de faire sur ce point. Le projet **ne modifie pas le binaire du 
 `mac_gptk_flow.sh/.py`, `mac_gptk_flow2.sh/.py`, `mac_check_gptk_symbols.sh`, `mac_cx_d3dm_hook.sh`,
 `mac_symbolize_null.sh`, `mac_gptk4_inventory.sh`, `mac_bad_handler_report.py`, `mac_null_call_report.py`,
 `mac_msgbox_text.sh`.
+
+**Phase 13 (synchro cloud)** : voir la liste à la fin de la phase 13 (§5) : `mac_trace_cloudsave.sh`, `mac_enable_gnutls.sh`, `mac_sync_prefix_dll.sh`, `mac_fix_winhttp_headers.sh`, `mac_http_probe.sh` + `httpprobe/`, `mac_cloud_*.sh`, `mac_xodus_service.sh`, `mac_xodus_token_probe.py`.
 
 ---
 
@@ -554,16 +609,23 @@ Autres retours arrière : `tools/mac_move_short.sh --undo`, `tools/mac_fix_fonts
 - La **sortie de `mac_apply_forza_patches.sh` dans `mac_all.sh` est filtrée** par un `grep` qui masque les lignes
   `installed …` : pour voir ce qui est réellement installé, lire `out/forza-patches.log`.
 
+- **Le prefix garde des copies complètes des DLL builtin** et le jeu charge celles-là. Toute DLL PE recompilée dans le moteur doit être
+  recopiée dans `~/FH6/.blackwell-wine/drive_c/windows/system32` (comparer avec `tools/mac_http_probe.sh` / `mac_sync_prefix_dll.sh`). Les `.so`
+  (partie Unix) sont, eux, chargés depuis le moteur.
+- **Canaux de debug Wine** : `trace+canal` n'active **pas** `warn` (niveaux indépendants). Pour tout voir d'un canal : `+canal`. Un `WARN` invisible
+  a coûté un tour.
+- **`+file` est trop lourd** : le jeu devient si lent que 7 minutes n'atteignent pas la synchro. Préférer `fs_usage` (macOS, sudo) ou des sondes.
+- **Une sonde vaut mieux que 5 minutes de jeu** pour tester une hypothèse sur une API Windows (`tools/httpprobe`). **Tester la logique du verdict sur un
+  cas connu bon et un cas connu mauvais** : un script a affiché « PAS CORRIGÉ » parce que le code 122 (la bonne valeur) était compté comme mauvais.
+- **Ne pas coller l'historique du Terminal** : utiliser `open -e fichier` ou `pbcopy` puis Cmd+V dans le chat. Les scripts `mac_cloud_*` masquent
+  les jetons (`Authorization`, `Signature`, JWT) ; un fragment de jeton tronqué a pourtant été collé une fois (expiré, inutilisable).
+- **Une commande longue = une seule fenêtre**, sans mot de passe si possible ; ne pas fermer le Terminal avant `== RAPPORT COPIE`.
+
 ---
 
 ## 10. Questions ouvertes et hypothèses (non prouvées)
 
-1. **« Game Saves » en boucle** : hypothèse, la synchro cloud échoue parce que la version Store lancée par xodus
-   n'a pas d'identité Xbox Live utilisable. Pistes à vérifier :
-   - cliquer **No** plusieurs fois (peut finir) ;
-   - **couper le Wi-Fi** avant de lancer (le jeu part parfois directement hors ligne) ;
-   - lire le log du Xbox runtime (`xgameruntime`, `XAL`, `xbl`) avec `+loaddll,err+all` pour voir ce qui échoue ;
-   - regarder comment **xodus** présente l'identité du paquet (Package license accepted → mais pas de jeton Xbox).
+1. **« Game Saves » en boucle** : **RÉSOLU** (phase 13). Reste à confirmer en jeu que la progression du compte est bien téléchargée et que la fermeture normale envoie les sauvegardes (Ferestre : envoi final jusqu'à 30 s ; pas d'envoi après un crash).
 2. **Les patches 0017–0019 sont-ils vraiment installés ?** Le jeu a dépassé l'ouverture de fenêtre (indice fort pour
    0017), mais les lignes `installed …` ont été filtrées. À vérifier : `out/forza-patches.log` et les trois
    marqueurs :
@@ -587,12 +649,13 @@ Autres retours arrière : `tools/mac_move_short.sh --undo`, `tools/mac_fix_fonts
 
 ## 11. Plan pour la suite (dans l'ordre)
 
-1. **Relancer sans traces** (commande §4.1) et **regarder la boîte « Game Saves »** : les 3 boutons doivent
-   afficher *Yes / No / Cancel*. Capture d'écran demandée à l'utilisateur.
-2. Demander ce que donne **No (milieu)** répété : menu ? boucle sans fin ? combien de fois ?
-3. Selon le résultat :
-   - **menu atteint** → mesurer la performance (`FH6_DEBUG="-all"`), noter les réglages ; vérifier le son ;
-   - **boucle sans fin** → traiter la synchro cloud (§10, point 1), tester Wi-Fi coupé.
+1. **Faire jouer l'utilisateur** (commande « mode jeu » du README) et noter : menu ? « Continuer » avec la progression du compte ? plantage ?
+   Fermer par le menu du jeu (attendre ~30 s). Boîte de conflit local / cloud : choisir **Cloud**. Sauvegarder le dossier
+   `…/SystemAppData` du prefix avant de s'amuser (`cp -R`).
+2. Si le jeu plante : reprendre le `page fault` / erreurs Metal `sv_shadingrate0` et l'avertissement FH302 (§10).
+3. **Performance** (demandée par l'utilisateur) : un vrai pilote GPU n'est pas écrivable (pilote Apple fermé). Plan réaliste : mesurer
+   (Metal HUD), supprimer les saccades de compilation (cache de shaders persistant), réduire le coût CPU de notre couche (traces désactivées,
+   shim), régler D3DMetal (résolution interne + mise à l'échelle). Chaque étape mesurable et réversible.
 4. **Vérifier l'état réel des patches** (§10, point 2) et corriger le filtre de `mac_all.sh` pour afficher
    `installed …`.
 5. **Nettoyer les diagnostics** (quand tout marche) : `tools/mac_trace_null_call.sh --undo`, retirer les `FHTRACE`

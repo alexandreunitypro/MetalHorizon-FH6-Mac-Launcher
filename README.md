@@ -11,12 +11,21 @@ Xodus + les patches Ferestre.
 
 ## Où on en est (21 octobre 2026)
 
-**Le jeu se lance.** Licence acceptée, `xgameruntime.dll` chargée, contrôle de compatibilité matérielle (FH205/FH206)
-passé grâce au shim DirectX 12 de Highball, polices des boîtes de dialogue réparées (FreeType). Il reste la boîte
-« Game Saves » (échec de synchronisation cloud, boucle) à traiter. Commande de lancement :
+**Le jeu se lance et la synchronisation des sauvegardes cloud fonctionne** (21 octobre 2026) : licence acceptée, contrôle de compatibilité
+matérielle (FH205/FH206) passé grâce au shim DirectX 12 de Highball, polices des boîtes réparées (FreeType), jetons Xbox fournis par
+`xodus-service`, et la boîte « Game Saves » a disparu (`PlayFab operation 0 completed, hr 0`). Les causes (GnuTLS absent, DLL périmées dans le
+prefix, `winhttp`) sont dans [`docs/PASSATION-IA.md`](docs/PASSATION-IA.md), phase 13. À confirmer en jeu : la progression du compte est bien
+récupérée. Pour jouer :
 
 ```sh
-pkill -f xodus-cli; pkill -f wineserver; sleep 2; cd ~/FORZA-LAUNCHER-FOR-MAC-BLACKWELL-PROJECT && git pull -q && FH6_CX_GPTK=1 FH6_D3DM4=1 FH6_DEBUG="-all" bash tools/mac_all.sh 3600
+pkill -f xodus-cli; pkill -f wineserver; sleep 2; cd ~/FORZA-LAUNCHER-FOR-MAC-BLACKWELL-PROJECT && git pull -q && FH6_CX_GPTK=1 FH6_D3DM4=1 FH6_DEBUG="err+all" bash tools/mac_launch_fh6.sh 14400
+```
+
+**Fermer le jeu par son menu** et attendre environ 30 secondes (envoi final des sauvegardes). Si une boîte propose de choisir entre la sauvegarde
+locale et celle du cloud, choisir **Cloud**. Commande de diagnostic complète (rapport copié dans le presse-papiers) :
+
+```sh
+pkill -f xodus-cli; pkill -f wineserver; sleep 2; cd ~/FORZA-LAUNCHER-FOR-MAC-BLACKWELL-PROJECT && git pull -q && FH6_CX_GPTK=1 FH6_D3DM4=1 FH6_DEBUG="err+all,+pfxgamesave,warn+gdkc" bash tools/mac_all.sh 360
 ```
 
 **Pour reprendre le travail : lire [`docs/PASSATION-IA.md`](docs/PASSATION-IA.md)** (état, règles, chronologie complète,
