@@ -50,6 +50,8 @@ else
 fi
 
 echo "== 4. build ntdll.so"
+export SDKROOT="${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path)}"
+echo "SDKROOT=$SDKROOT"
 make -C "$BUILD" dlls/ntdll/ntdll.so || { echo "STOP: build failed"; exit 1; }
 grep -q "cannot be reopened" "$BUILD/dlls/ntdll/ntdll.so" || { echo "STOP: built ntdll.so lacks the fix"; exit 1; }
 
