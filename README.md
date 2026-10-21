@@ -15,17 +15,17 @@ Xodus + les patches Ferestre.
 matérielle (FH205/FH206) passé grâce au shim DirectX 12 de Highball, polices des boîtes réparées (FreeType), jetons Xbox fournis par
 `xodus-service`, et la boîte « Game Saves » a disparu (`PlayFab operation 0 completed, hr 0`). Les causes (GnuTLS absent, DLL périmées dans le
 prefix, `winhttp`) sont dans [`docs/PASSATION-IA.md`](docs/PASSATION-IA.md), phase 13. À confirmer en jeu : la progression du compte est bien
-récupérée. Pour jouer :
+récupérée. Pour jouer, **une seule ligne**, sans journal ni traces (rapide) :
 
 ```sh
-pkill -f xodus-cli; pkill -f wineserver; sleep 2; cd ~/FORZA-LAUNCHER-FOR-MAC-BLACKWELL-PROJECT && git pull -q && FH6_CX_GPTK=1 FH6_D3DM4=1 FH6_DEBUG="err+all" bash tools/mac_launch_fh6.sh 14400
+bash ~/FORZA-LAUNCHER-FOR-MAC-BLACKWELL-PROJECT/tools/jouer.sh
 ```
 
 **Fermer le jeu par son menu** et attendre environ 30 secondes (envoi final des sauvegardes). Si une boîte propose de choisir entre la sauvegarde
-locale et celle du cloud, choisir **Cloud**. Commande de diagnostic complète (rapport copié dans le presse-papiers) :
+locale et celle du cloud, choisir **Cloud**. Commande de diagnostic complète (rapport copié dans le presse-papiers ; après un plantage : `bash tools/mac_crash_report.sh`) :
 
 ```sh
-pkill -f xodus-cli; pkill -f wineserver; sleep 2; cd ~/FORZA-LAUNCHER-FOR-MAC-BLACKWELL-PROJECT && git pull -q && FH6_CX_GPTK=1 FH6_D3DM4=1 FH6_DEBUG="err+all,+pfxgamesave,warn+gdkc" bash tools/mac_all.sh 360
+pkill -f xodus-cli; pkill -f wineserver; sleep 2; cd ~/FORZA-LAUNCHER-FOR-MAC-BLACKWELL-PROJECT && git pull -q && FH6_CX_GPTK=1 FH6_D3DM4=1 FH6_DEBUG="err+all,+loaddll,+pfxgamesave,warn+gdkc" bash tools/mac_all.sh 360
 ```
 
 **Pour reprendre le travail : lire [`docs/PASSATION-IA.md`](docs/PASSATION-IA.md)** (état, règles, chronologie complète,

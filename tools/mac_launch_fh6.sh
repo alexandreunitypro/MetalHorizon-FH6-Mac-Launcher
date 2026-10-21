@@ -71,6 +71,20 @@ if [ -z "${FH6_LONG_PATH:-}" ]; then
         echo "STOP: run tools/mac_move_short.sh first (game folder must be ~/FH6)"; exit 1; fi
     echo "game path: $SOURCE"
 fi
+# FH6_QUICK=1 (tools/jouer.sh): just play. No traces, no log, no checks, no summary; everything above (GPU identity,
+# shim, D3DMetal, short path) still applies, and so does the Xbox service (sign-in and cloud saves need it).
+if [ -n "${FH6_QUICK:-}" ]; then
+    export WINEDEBUG=-all
+    mkdir -p "$PREFIX/drive_c/highball/logs" 2>/dev/null
+    if [ -z "${FH6_NO_XODUS_SERVICE:-}" ]; then bash "$REPO/tools/mac_xodus_service.sh" start >/dev/null 2>&1 || echo "WARN: xodus-service did not start; no Xbox sign-in"; fi
+    WINEPREFIX="$PREFIX" "$ENGINE/bin/wineserver" -k 2>/dev/null || true
+    cd "$SOURCE" || exit 1
+    echo "== jeu lance, sans journal. Ferme-le par son menu, puis attends 30 s (envoi de la sauvegarde). Pas de Ctrl+C."
+    "$ROOT/work/xodus/target/release/xodus-cli" run "$SOURCE" "$ENGINE/bin/wine" --exe forzahorizon6.exe >/dev/null 2>&1
+    WINEPREFIX="$PREFIX" "$ENGINE/bin/wineserver" -k 2>/dev/null || true
+    echo "== jeu ferme"
+    exit 0
+fi
 echo "== checks"
 python3 "$REPO/tools/check_runtime.py" "$ENGINE" | grep -A0 "F_GETPATH\|0009\|0013"
 strings "$ROOT/work/xodus/target/release/xodus-cli" | grep -c "xodus-image-" | sed 's/^/xodus-cli named-image fix present: /'
