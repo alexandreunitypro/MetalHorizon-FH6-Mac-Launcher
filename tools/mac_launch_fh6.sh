@@ -1,0 +1,56 @@
+#!/bin/bash
+# Launch FH6 Store through xodus exactly like work/diag-codebytes.sh did, but without its
+# 14-second kill, with a targeted log, and print a summary when the game ends.
+# Usage: bash tools/mac_launch_fh6.sh [max-seconds, default 900]
+set -u
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="/Users/alexandre/Documents/Codex/2026-10-19/goal-reprend-son-travail-on-invente"
+ENGINE="$ROOT/work/crossover-source/out-x64/engine"
+GPTK="/Users/alexandre/.codex/visualizations/2026/10/19/01a1562c-64fc-74c0-9f71-acf814cbaad7/Blackwell FH6 Final.app/Contents/Resources/GPTK4/external"
+PREFIX="$ROOT/work/audit/gamefarm-audit/.blackwell-wine"
+SOURCE="$ROOT/work/audit/gamefarm-audit"
+MAX="${1:-900}"
+mkdir -p "$REPO/out"
+LOG="$REPO/out/fh6-after.log"
+
+export CX_ROOT="$ENGINE"
+export CX_GRAPHICS_BACKEND=d3dmetal
+export CX_APPLEGPTK_LIBD3DSHARED_PATH="$GPTK/libd3dshared.dylib"
+export WINEPREFIX="$PREFIX"
+export D3DM_MTL4=1
+export D3DM_VENDOR_ID=32902
+export D3DM_DEVICE_ID=22177
+export D3DM_DEVICE_DESCRIPTION="Intel(R) Arc(TM) A750 Graphics"
+export WINEMSYNC=1
+export WINEDLLPATH_PREPEND="$ENGINE/renderers/d3dmetal-tsshim/wine"
+export HB_D3D12_REAL="Z:$ENGINE/renderers/d3dmetal-tsshim/wine/x86_64-windows/apd12.dll"
+export WINEDEBUG=+timestamp,+loaddll,warn+process,err+all
+export WINEDLLOVERRIDES="concrt140,msvcp140,msvcp140_atomic_wait,vcruntime140,vcruntime140_1=n,b"
+export DYLD_LIBRARY_PATH="$ENGINE/lib:/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/lib64:$GPTK"
+export DYLD_FRAMEWORK_PATH="$GPTK"
+export XODUS_RUNTIME_DIR=/private/tmp/xodus-runtime-test
+
+echo "== checks"
+python3 "$REPO/tools/check_runtime.py" "$ENGINE" | grep -A0 "F_GETPATH\|0009\|0013"
+strings "$ROOT/work/xodus/target/release/xodus-cli" | grep -c "xodus-image-" | sed 's/^/xodus-cli named-image fix present: /'
+ls "$XODUS_RUNTIME_DIR" 2>/dev/null | head -5 || echo "note: $XODUS_RUNTIME_DIR is empty (xodus service not running?)"
+
+WINEPREFIX="$PREFIX" "$ENGINE/bin/wineserver" -k 2>/dev/null || true
+cd "$SOURCE" || exit 1
+echo "== launching (up to $MAX s; quit the game or press Ctrl+C to stop)"
+"$ROOT/work/xodus/target/release/xodus-cli" run "$SOURCE" "$ENGINE/bin/wine" --exe forzahorizon6.exe >"$LOG" 2>&1 &
+PID=$!
+trap 'kill -INT $PID 2>/dev/null' INT
+for i in $(seq "$MAX"); do kill -0 "$PID" 2>/dev/null || break; sleep 1; done
+kill -INT "$PID" 2>/dev/null; sleep 3; kill -9 "$PID" 2>/dev/null
+wait "$PID" 2>/dev/null
+WINEPREFIX="$PREFIX" "$ENGINE/bin/wineserver" -k 2>/dev/null || true
+
+echo "== summary ($LOG)"
+echo "lines: $(wc -l < "$LOG")   ran for about ${i}s"
+echo "-- fd reopen:";            grep -m3 "cannot be reopened" "$LOG" || echo "ok (no 'cannot be reopened')"
+echo "-- image served:";         grep -c "served from the mapped image descriptor" "$LOG"
+echo "-- xgameruntime:";         grep -m3 -i "xgameruntime" "$LOG" || echo "NOT loaded"
+echo "-- self termination:";     grep -m3 "terminating itself abnormally" "$LOG" || echo "none"
+echo "-- illegal instructions:"; grep -c "c000001d" "$LOG"
+echo "-- last 25 lines:";        tail -25 "$LOG"
