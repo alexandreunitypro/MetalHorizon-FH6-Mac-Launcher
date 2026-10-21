@@ -24,7 +24,7 @@ export D3DM_DEVICE_DESCRIPTION="Intel(R) Arc(TM) A750 Graphics"
 export WINEMSYNC=1
 export WINEDLLPATH_PREPEND="$ENGINE/renderers/d3dmetal-tsshim/wine"
 export HB_D3D12_REAL="Z:$ENGINE/renderers/d3dmetal-tsshim/wine/x86_64-windows/apd12.dll"
-export WINEDEBUG=+timestamp,+loaddll,warn+process,err+all
+export WINEDEBUG="${FH6_DEBUG:-+timestamp,+loaddll,warn+process,err+all}"
 export WINEDLLOVERRIDES="concrt140,msvcp140,msvcp140_atomic_wait,vcruntime140,vcruntime140_1=n,b"
 export DYLD_LIBRARY_PATH="$ENGINE/lib:/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/lib64:$GPTK"
 export DYLD_FRAMEWORK_PATH="$GPTK"

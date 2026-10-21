@@ -23,9 +23,9 @@ echo "== xodus: WINE_DLL_FILE_MAP construction"
 grep -rn -B3 -A12 "WINE_DLL_FILE_MAP" "$WORK/xodus/crates" 2>/dev/null | head -120
 echo "== log: key lines"
 grep -n "WINE_DLL_FILE_MAP\|page fault\|exe:4\|GLOBALROOT\|0x12c\|c0000098\|section_name\|Exception\|xgameruntime" "$LOG" | cut -c1-400 | head -80
-echo "== log: 40 lines before the page fault"
+echo "== log: 150 lines before the page fault"
 n=$(grep -n "page fault" "$LOG" | head -1 | cut -d: -f1)
-[ -n "$n" ] && sed -n "$((n>40?n-40:1)),$((n+30))p" "$LOG" | cut -c1-400
+[ -n "$n" ] && sed -n "$((n>150?n-150:1)),$((n+40))p" "$LOG" | cut -c1-400
 } > "$OUT" 2>&1
 # hide user paths' secrets: none expected, but drop anything that looks like a token
 sed -i '' -E 's/(gh[pousr]_|github_pat_)[A-Za-z0-9_]+/<token removed>/g' "$OUT"
