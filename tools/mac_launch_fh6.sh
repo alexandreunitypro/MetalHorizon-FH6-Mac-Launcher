@@ -31,6 +31,17 @@ export DYLD_FRAMEWORK_PATH="$GPTK"
 export XODUS_RUNTIME_DIR=/private/tmp/xodus-runtime-test
 # FH6_NO_TSSHIM=1: test with Apple's own d3d12.dll instead of the d3dmetal-tsshim + apd12.dll
 if [ -n "${FH6_NO_TSSHIM:-}" ]; then unset WINEDLLPATH_PREPEND HB_D3D12_REAL; echo "tsshim disabled"; fi
+# FH6_CX_GPTK=1: use CrossOver.app's D3DMetal (GPTK) files instead of the GPTK4 copy; with the GPTK4
+# copy D3D12CreateDevice itself crashes (tools/mac_d3d12_matrix.sh, setups 1-2 vs 3)
+if [ -n "${FH6_CX_GPTK:-}" ]; then
+    CX="/Applications/CrossOver.app/Contents/SharedSupport/CrossOver"
+    CXEXT="$CX/lib64/apple_gptk/external"
+    unset HB_D3D12_REAL
+    export WINEDLLPATH_PREPEND="$CX/lib64/apple_gptk/wine"
+    export CX_APPLEGPTK_LIBD3DSHARED_PATH="$CXEXT/libd3dshared.dylib"
+    export DYLD_LIBRARY_PATH="$ENGINE/lib:$CX/lib64:$CXEXT" DYLD_FRAMEWORK_PATH="$CXEXT"
+    echo "using CrossOver.app GPTK"
+fi
 
 echo "== checks"
 python3 "$REPO/tools/check_runtime.py" "$ENGINE" | grep -A0 "F_GETPATH\|0009\|0013"
