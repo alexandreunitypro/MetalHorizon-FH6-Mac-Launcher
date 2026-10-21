@@ -15,7 +15,14 @@ export SDKROOT="${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path)}"
 echo "== 1. bundled xodus-cli"
 BUNDLED=$(find "$WORK/blackwell-launcher" /Applications "$HOME/Applications" -path "*BlackwellLauncher.app/Contents/Resources/xodus-cli" -type f 2>/dev/null | head -1)
 echo "BUNDLED=$BUNDLED"
-[ -n "$BUNDLED" ] || { echo "STOP: BlackwellLauncher.app/Contents/Resources/xodus-cli not found"; exit 1; }
+if [ -z "$BUNDLED" ]; then
+    # no packaged launcher: the xodus-cli in use is the one built in a work tree
+    for d in xodus xodus-ferestre; do
+        [ -f "$WORK/$d/target/release/xodus-cli" ] && BUNDLED="$WORK/$d/target/release/xodus-cli" && break
+    done
+    echo "no BlackwellLauncher.app; using BUNDLED=$BUNDLED"
+fi
+[ -n "$BUNDLED" ] || { echo "STOP: no xodus-cli found"; exit 1; }
 
 if [ "${1:-}" = "--undo" ]; then
     cp "$BUNDLED.pre-fh6-named.bak" "$BUNDLED" && echo "xodus-cli restored"
@@ -48,6 +55,7 @@ RUN="$SRC/crates/xodus-cli/src/commands/run.rs"
 [ -f "$RUN.pre-fh6-named.bak" ] || cp "$RUN" "$RUN.pre-fh6-named.bak"
 python3 "$REPO/tools/mac_replace_make_temp_file.py" "$RUN" || { echo "STOP: could not edit run.rs"; exit 1; }
 
+[ -f "$BUNDLED.pre-fh6-named.bak" ] || cp "$BUNDLED" "$BUNDLED.pre-fh6-named.bak"
 echo "== 4. build"
 TARGET_ARGS=""
 case "$BUILT" in */x86_64-apple-darwin/*) TARGET_ARGS="--target x86_64-apple-darwin";; */aarch64-apple-darwin/*) TARGET_ARGS="--target aarch64-apple-darwin";; esac
@@ -56,6 +64,6 @@ grep -q "xodus-image-" "$BUILT" || { echo "STOP: built xodus-cli lacks the fix";
 
 echo "== 5. install into the app (backup first)"
 [ -f "$BUNDLED.pre-fh6-named.bak" ] || cp "$BUNDLED" "$BUNDLED.pre-fh6-named.bak"
-cp "$BUILT" "$BUNDLED" && codesign --force -s - "$BUNDLED" 2>&1 | tail -1
+[ "$BUILT" = "$BUNDLED" ] || cp "$BUILT" "$BUNDLED"; codesign --force -s - "$BUNDLED" 2>&1 | tail -1
 shasum -a 256 "$BUNDLED" "$BUNDLED.pre-fh6-named.bak"
 echo "== done"
