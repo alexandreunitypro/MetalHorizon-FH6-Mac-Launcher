@@ -5,13 +5,13 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$REPO" || exit 1
 R="$REPO/out/report.txt"; mkdir -p out
 {
-echo "== fix trace"
-bash tools/mac_fix_vectored_trace.sh 2>&1 | grep -E "STOP|done|already|updated|using|error" | tail -5
+echo "== fixes"
+bash tools/mac_fix_leaf_unwind.sh 2>&1 | grep -E "STOP|done|already|updated|using|error" | tail -8
 echo "== game (max ${1:-150}s)"
 bash tools/mac_launch_fh6.sh "${1:-150}" 2>&1 | sed -n '/== summary/,$p' | head -20
 L=out/fh6-after.log
 echo "== crash"
-grep -n -m8 "Unhandled\|start_debugger\|personality routine\|terminating itself\|exe:4" "$L" | cut -c1-200
+grep -n -m8 "Unhandled\|start_debugger\|personality routine\|unwinding as leaf\|terminating itself\|exe:4" "$L" | cut -c1-200
 n=$(grep -n -m1 "Unhandled" "$L" | cut -d: -f1)
 [ -n "$n" ] && sed -n "$((n>25?n-25:1)),${n}p" "$L" | grep -v FHTRACE | cut -c1-200
 } 2>&1 | tee "$R"
