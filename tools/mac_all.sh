@@ -34,6 +34,13 @@ grep -m1 "DXGI\|adapter.*desc\|D3DM_DEVICE" "$L" | cut -c1-160
 echo "== MESSAGE BOX TEXT"
 grep "FH6 message box" "$L" | sed -E "s/.*FH6 message box //" | head -20
 grep -m3 "DIALOG_CreateIndirect units" "$L" | cut -c1-120
+echo "== tsshim log (shader-model hook, pipelines compiled)"
+TL=$(ls -t "$HOME/FH6/.blackwell-wine/drive_c/highball/logs/"tsshim-*.log 2>/dev/null | head -1)
+if [ -n "$TL" ]; then echo "$TL"; grep -iE "SHADER_MODEL|ResolveSubresource|pipeline|CreateQueryHeap" "$TL" | awk '!s[$0]++' | tail -12; echo "lines: $(wc -l < "$TL")"; else echo "(no tsshim log; run with HB_TSSHIM_DEBUG=1)"; fi
+echo "== GetIntegratedDisplaySize / sign-in"
+grep -iE "GetIntegratedDisplaySize|unimplemented function|microsoft.com|device code|user_code|DeviceKey" "$L" | grep -iv FHTRACE | cut -c1-150 | tail -6 || echo "(none)"
+echo "== last window created"
+grep "WIN_CreateWindowEx L\"" "$L" 2>/dev/null | grep -v 'WIN_CreateWindowEx L""' | sed "s/.*WIN_CreateWindowEx //; s/ L\"[A-Za-z#0-9.!]*\"->.*//" | awk '!s[$0]++' | tail -6
 echo "== d3d12 loaded"
 grep -i "Loaded.*\(d3d12\|apd12\|dxgi\)" "$L" | sed 's/.*Loaded L"//; s/" at .*//' | sed 's#.*\\##' | head -6
 echo "== PE files naming Win32DispatchInit"
