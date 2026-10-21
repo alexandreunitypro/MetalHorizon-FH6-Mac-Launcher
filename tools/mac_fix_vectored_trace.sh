@@ -17,6 +17,17 @@ fi
 [ -f "$INSTALLED.pre-fh6-trace.bak" ] || cp "$INSTALLED" "$INSTALLED.pre-fh6-trace.bak" || { echo "STOP: $INSTALLED missing"; exit 1; }
 python3 "$REPO/tools/mac_fix_vectored_trace.py" "$E" || { echo "STOP"; exit 1; }
 export SDKROOT="${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path)}"
+# the PE cross compiler the build was configured with (named x86_64-w64-mingw32-gcc, flags are clang's)
+if ! command -v x86_64-w64-mingw32-gcc >/dev/null; then
+    CC=$(find "$WORK" /opt/homebrew /usr/local /opt -maxdepth 6 \( -name x86_64-w64-mingw32-gcc -o -name x86_64-w64-mingw32-clang \) \( -type f -o -type l \) 2>/dev/null | head -1)
+    [ -n "$CC" ] || { echo "STOP: no mingw cross compiler found"; exit 1; }
+    mkdir -p "$REPO/out/cross-bin"; ln -sf "$CC" "$REPO/out/cross-bin/x86_64-w64-mingw32-gcc"
+    for t in ar ranlib dlltool strip; do
+        f="$(dirname "$CC")/x86_64-w64-mingw32-$t"; [ -e "$f" ] && ln -sf "$f" "$REPO/out/cross-bin/"
+        f="$(dirname "$CC")/llvm-$t"; [ -e "$f" ] && ln -sf "$f" "$REPO/out/cross-bin/x86_64-w64-mingw32-$t"
+    done
+    export PATH="$REPO/out/cross-bin:$(dirname "$CC"):$PATH"; echo "using $CC"
+fi
 make -C "$BUILD" dlls/ntdll/x86_64-windows/ntdll.dll || { echo "STOP: build failed"; exit 1; }
 cp "$BUILD/dlls/ntdll/x86_64-windows/ntdll.dll" "$INSTALLED" || exit 1
 shasum -a 256 "$INSTALLED" "$INSTALLED.pre-fh6-trace.bak"
