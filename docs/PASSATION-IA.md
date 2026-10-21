@@ -661,10 +661,9 @@ Autres retours arrière : `tools/mac_move_short.sh --undo`, `tools/mac_fix_fonts
    **write** access to `0000000000000000` at address `00006FFFFFD459F2` » (adresse dans la zone des DLL de Wine, `0x6FFF…`, **pas** dans le code du jeu en
    `0x1400…`), boîte du jeu « Forza Horizon 6 a rencontré une erreur… **FHE11** Plantage du jeu, Contexte 461691 \ baf465ae » (accents illisibles :
    UTF-8 lu comme Windows-1252, cosmétique), puis **la boîte « Game Saves » revient** : c'est la conséquence (l'envoi final après un plantage est impossible,
-   Ferestre le dit), pas l'ancien défaut. **Réglage modifié juste avant : inconnu** (question posée, pas de réponse). Hypothèse non prouvée : changement
-   d'affichage / de résolution, donc un chemin de recréation de la swapchain dans D3DMetal ou le shim. **À faire** : relancer avec
-   `FH6_DEBUG="err+all,+loaddll"`, refaire la même manipulation, puis `bash tools/mac_crash_report.sh` (adresse → DLL + décalage ; fonction si
-   `llvm-addr2line` et la DLL non strippée du dossier de compilation sont là). Le run du plantage a été lancé sans journal : rien à lire. Ne pas
+   Ferestre le dit), pas l'ancien défaut. **Réglage modifié juste avant : les options de ray tracing (RT) du jeu** (dit par l'utilisateur, 21 octobre 2026 ; le crash survient quand les réglages
+   sont enregistrés). Cause exacte non analysée (pas de journal : lancement avec `jouer.sh`) ; probable : DXR via D3DMetal. **Conseil : garder le RT désactivé** (meilleur aussi pour les
+   images/s). Si le jeu replante à l'enregistrement, redescendre l'option RT. Pistes si on veut un jour l'étudier : `FH6_DEBUG="err+all,+loaddll"` puis `bash tools/mac_crash_report.sh`. Le run du plantage a été lancé sans journal : rien à lire. Ne pas
    répondre « Yes » à « Game Saves » après un plantage (ne pas envoyer un état possiblement interrompu) : **Cancel**. Copie locale conseillée :
    `cp -R …/SystemAppData ~/FH6-sauvegardes-DATE`.
 9. **Interface coupée à gauche** : « /OUS », « /lei », « aison » (première lettre manquante) en monde ouvert. Fenêtre qui dépasse de l'écran ou image
