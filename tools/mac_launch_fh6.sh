@@ -77,6 +77,10 @@ strings "$ROOT/work/xodus/target/release/xodus-cli" | grep -c "xodus-image-" | s
 ls "$XODUS_RUNTIME_DIR" 2>/dev/null | head -5 || echo "note: $XODUS_RUNTIME_DIR is empty (xodus service not running?)"
 
 mkdir -p "$PREFIX/drive_c/highball/logs" 2>/dev/null   # HB_TSSHIM_DEBUG writes here
+# xodus-service holds the Microsoft account and answers the game's Xbox token requests on $XODUS_RUNTIME_DIR/xodus.sock.
+# `xodus-cli run` does not start it, and without it the game says "Cloud save synchronization failed".
+# FH6_NO_XODUS_SERVICE=1 skips it.
+if [ -z "${FH6_NO_XODUS_SERVICE:-}" ]; then bash "$REPO/tools/mac_xodus_service.sh" start || echo "WARN: xodus-service did not start; no Xbox sign-in"; fi
 WINEPREFIX="$PREFIX" "$ENGINE/bin/wineserver" -k 2>/dev/null || true
 cd "$SOURCE" || exit 1
 echo "== launching (up to $MAX s; quit the game or press Ctrl+C to stop)"

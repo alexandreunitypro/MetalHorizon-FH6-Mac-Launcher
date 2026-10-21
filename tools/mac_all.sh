@@ -43,6 +43,8 @@ echo "== GetIntegratedDisplaySize / sign-in"
 grep -iE "GetIntegratedDisplaySize|unimplemented function|microsoft.com|device code|user_code|DeviceKey" "$L" | grep -iv FHTRACE | cut -c1-150 | tail -6 || echo "(none)"
 echo "== last window created"
 grep "WIN_CreateWindowEx L\"" "$L" 2>/dev/null | grep -v 'WIN_CreateWindowEx L""' | sed "s/.*WIN_CreateWindowEx //; s/ L\"[A-Za-z#0-9.!]*\"->.*//" | awk '!s[$0]++' | tail -6
+echo "== xodus-service (Xbox token helper)"
+bash tools/mac_xodus_service.sh status 2>&1 | head -12
 echo "== d3d12 loaded"
 grep -i "Loaded.*\(d3d12\|apd12\|dxgi\)" "$L" | sed 's/.*Loaded L"//; s/" at .*//' | sed 's#.*\\##' | head -6
 echo "== PE files naming Win32DispatchInit"
