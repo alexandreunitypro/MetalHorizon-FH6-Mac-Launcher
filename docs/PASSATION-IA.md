@@ -154,9 +154,8 @@ forzahorizon6.exe (déchiffré par xodus)
 service Xbox démarré, `FH6_CX_GPTK=1 FH6_D3DM4=1` par défaut, ne tue que son propre wineserver). Fermer **par le menu du jeu** puis attendre ~30 s. Un plantage ne laisse
 aucun journal dans ce mode : pour diagnostiquer, utiliser `mac_all.sh` / `mac_launch_fh6.sh` avec `FH6_DEBUG="err+all,+loaddll"`, puis `tools/mac_crash_report.sh`.
 
-**Expériences de vitesse (options, désactivées par défaut, non mesurées sur FH6)** : `FH6_AVX=1` (`ROSETTA_ADVERTISE_AVX=1`) ; `FH6_METALFX=1` (`D3DM_ENABLE_METALFX=1`, utile
-seulement si le jeu propose DLSS). Mesuré avec `tools/mac_cpuid_probe.sh` (macOS 27.0.1, M5 Pro) : **sans** le réglage Rosetta annonce `AVX: no / AVX2: no / OSXSAVE: no` ;
-**avec** : `AVX, AVX2, FMA, BMI2: yes`. Utilisation : `FH6_AVX=1 bash tools/jouer.sh`. Tester **un réglage à la fois** et comparer le compteur d'images au même endroit.
+**Expérience de vitesse (option, désactivée par défaut, non mesurée sur FH6)** : `FH6_AVX=1` (`ROSETTA_ADVERTISE_AVX=1`). **MetalFX : refusé par l'utilisateur, ne pas le proposer ni l'ajouter.** Mesuré avec `tools/mac_cpuid_probe.sh` (macOS 27.0.1, M5 Pro) : **sans** le réglage Rosetta annonce `AVX: no / AVX2: no / OSXSAVE: no` ;
+**avec** : `AVX, AVX2, FMA, BMI2: yes`. Utilisation : `FH6_AVX=1 bash tools/jouer.sh`. Comparer le compteur d'images au même endroit.
 Highball propose aussi un moteur FEX (ARM64EC) mais son README le donne « à moins de 20 % de Rosetta » : préparation à la fin de Rosetta (macOS 28), pas un gain.
 
 ### 4.1 La commande de référence
