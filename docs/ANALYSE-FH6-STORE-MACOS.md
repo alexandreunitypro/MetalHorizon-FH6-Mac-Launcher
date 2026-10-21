@@ -194,3 +194,18 @@ Si la sonde passe déjà sur le Mac sans correctif, cette piste est réfutée po
 L'inconnue décisive devient alors ce que fait le jeu entre ses callbacks TLS et la fin du processus.
 Pour l'éclairer : `WINE_TRACE_TLS=1` (Ferestre 0001), `WINEDEBUG=warn+process` (code de sortie, Ferestre
 0012), et `trace+file` limité au démarrage, pour voir quel fichier le jeu ouvre en dernier.
+
+## 7. Résultats sur le Mac (21 octobre 2026)
+
+Chaque étape a été vérifiée sur le Mac de l'utilisateur. Les logs sont dans `out/` sur ce Mac, ils ne sont pas dans le dépôt.
+
+| Étape | Constat | Correctif |
+|---|---|---|
+| Relecture de l'exe | Sonde : 0 échec après le correctif Wine 0001 et le correctif xodus | `patches/wine/0001`, `patches/xodus-cli/0001` |
+| Trace locale `FHTRACE` dans `call_vectored_handlers` | Lisait 24 cases de pile au-delà de `StackBase` (fault à `0x3260000`, thread 0114) | `tools/mac_fix_vectored_trace.*` (bornée, seulement avec `+seh`) |
+| `virtual_unwind`, frame sans module | L'unwinder macOS inventait un handler (`0020019008070C10`) | `tools/mac_fix_leaf_unwind.*` : déroulé « leaf » comme Windows |
+| Appel à l'adresse 0 dans `d3d12.so` (`WineMonitor::Init`, `QueryDescription`) | `gWin32Dispatch` vide. Reproduit **sans le jeu** par `tools/d3d12probe` (`D3D12CreateDevice`) | Aucun dans Wine : la copie GPTK4 de D3DMetal ne va pas avec ce Wine |
+| Matrice `tools/mac_d3d12_matrix.sh` | GPTK4 : plante, avec ou sans tsshim. **GPTK de CrossOver.app sur ce Wine : `D3D12CreateDevice` réussit** | `FH6_CX_GPTK=1` dans `tools/mac_launch_fh6.sh` |
+| Jeu avec `FH6_CX_GPTK=1` | Écran de démarrage affiché, image servie 4 fois, **`xgameruntime.dll` chargée**, pas d'arrêt de lui-même en 150 s | — |
+
+Le blocage décrit dans la mission (`xgameruntime.dll` jamais chargée) est donc levé. La suite se joue après l'écran de démarrage, sur un lancement plus long.

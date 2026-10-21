@@ -8,6 +8,16 @@ Xodus + les patches Ferestre.
 - Correctifs : [`patches/`](patches/)
 - Outils de test sans le jeu : [`tools/`](tools/)
 
+## Où on en est (21 octobre 2026)
+
+Le jeu affiche son écran de démarrage et charge `xgameruntime.dll` quand on le lance ainsi :
+
+```sh
+FH6_CX_GPTK=1 bash tools/mac_all.sh 900
+```
+
+Détails dans la section 7 de l'analyse.
+
 ## Le diagnostic en bref
 
 Sur macOS, l'exécutable déchiffré du jeu n'a pas de position de lecture propre à chaque ouverture. Sous
