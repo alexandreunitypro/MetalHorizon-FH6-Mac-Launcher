@@ -43,6 +43,17 @@ if [ -n "${FH6_CX_GPTK:-}" ]; then
     echo "using CrossOver.app GPTK"
 fi
 
+# FH6 refuses to run from a long folder ("Installation path is too long", message box seen on the Mac).
+# Give it a short path through a symlink, ~/FH6 -> the game folder (nothing is moved; rm ~/FH6 undoes it).
+# FH6_LONG_PATH=1 keeps the old long path.
+if [ -z "${FH6_LONG_PATH:-}" ]; then
+    SHORT="$HOME/FH6"
+    if [ -L "$SHORT" ] && [ "$(readlink "$SHORT")" != "$SOURCE" ]; then echo "STOP: $SHORT points elsewhere"; exit 1; fi
+    [ -e "$SHORT" ] && [ ! -L "$SHORT" ] && { echo "STOP: $SHORT exists and is not a symlink"; exit 1; }
+    [ -L "$SHORT" ] || ln -s "$SOURCE" "$SHORT"
+    SOURCE="$SHORT"; echo "game path: $SOURCE (symlink)"
+    grep -n "canonicalize" "$ROOT/work/xodus/crates/xodus-cli/src/commands/run.rs" | head -3 | sed 's/^/xodus canonicalize: /'
+fi
 echo "== checks"
 python3 "$REPO/tools/check_runtime.py" "$ENGINE" | grep -A0 "F_GETPATH\|0009\|0013"
 strings "$ROOT/work/xodus/target/release/xodus-cli" | grep -c "xodus-image-" | sed 's/^/xodus-cli named-image fix present: /'

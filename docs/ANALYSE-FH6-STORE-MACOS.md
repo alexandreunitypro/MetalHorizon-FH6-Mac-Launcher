@@ -208,4 +208,7 @@ Chaque étape a été vérifiée sur le Mac de l'utilisateur. Les logs sont dans
 | Matrice `tools/mac_d3d12_matrix.sh` | GPTK4 : plante, avec ou sans tsshim. **GPTK de CrossOver.app sur ce Wine : `D3D12CreateDevice` réussit** | `FH6_CX_GPTK=1` dans `tools/mac_launch_fh6.sh` |
 | Jeu avec `FH6_CX_GPTK=1` | Écran de démarrage affiché, image servie 4 fois, **`xgameruntime.dll` chargée**, pas d'arrêt de lui-même en 150 s | — |
 
+| Boîte de message « Forza Horizon » affichée juste après `xgameruntime.dll` | Texte lu dans le log via `tools/mac_trace_msgbox.*` : *« Installation path is too long… Please move your Forza Horizon installation to a shorter path… Forza Horizon will now quit. »* Le dossier `Z:\Users\alexandre\Documents\Codex\…\gamefarm-audit` dépasse 100 caractères | Chemin court par lien symbolique `~/FH6` (par défaut dans `tools/mac_launch_fh6.sh`, `FH6_LONG_PATH=1` pour l'ancien) |
+| Boîte dessinée comme une fine pilule | `share/wine/fonts` vide dans le moteur compilé, puis `DIALOG_CreateIndirect units = 0,0` même après copie des polices | `tools/mac_fix_fonts.sh`. La cause restante des unités nulles est encore à trouver |
+
 Le blocage décrit dans la mission (`xgameruntime.dll` jamais chargée) est donc levé. La suite se joue après l'écran de démarrage, sur un lancement plus long.

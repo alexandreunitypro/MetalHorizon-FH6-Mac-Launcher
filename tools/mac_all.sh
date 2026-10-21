@@ -13,6 +13,8 @@ bash tools/mac_trace_null_call.sh 2>&1 | grep -E "STOP|done|already|error" | tai
 echo "== game (max ${1:-150}s)"
 FH6_DEBUG="${FH6_DEBUG:-+timestamp,+loaddll,warn+process,warn+seh,+seh,+unwind,+win,+dialog,err+all}" bash tools/mac_launch_fh6.sh "${1:-150}" 2>&1 | sed -n '/== summary/,/-- last 25/p' | head -16
 L=out/fh6-after.log
+echo "== path the game sees"
+grep -m1 -o "env=15:[^|]*" "$L"
 echo "== crash"
 grep -n -m8 "Unhandled\|start_debugger\|personality routine\|unwinding as leaf\|terminating itself\|exe:4" "$L" | cut -c1-200
 n=$(grep -n -m1 "Unhandled" "$L" | cut -d: -f1)
