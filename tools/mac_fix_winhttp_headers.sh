@@ -49,10 +49,10 @@ run_probe() {   # $1 = label ; prints the key lines, returns 0 when the size que
     "$ENGINE/bin/wineserver" -k 2>/dev/null
     note "-- sonde ($label)"
     { grep "winhttp.dll loaded\|\[sync\]\|SUMMARY" "$log"; grep -m6 "\[callback\]" "$log"; } | cut -c1-200 | while IFS= read -r l; do note "   $l"; done
-    local good bad
-    good=$(grep -c "\[callback\] RAW_HEADERS_CRLF null-buffer: ok=0 err=122" "$log")
-    bad=$(grep -c "\[callback\] RAW_HEADERS_CRLF null-buffer: ok=[01] err=\(0\|[1-9][0-9][0-9][0-9]*\) " "$log")
-    [ "$good" -ge 1 ] && [ "$bad" -eq 0 ]
+    local good total
+    total=$(grep -c "\[callback\] RAW_HEADERS_CRLF null-buffer:" "$log")
+    good=$(grep -c "\[callback\] RAW_HEADERS_CRLF null-buffer: ok=0 err=122 " "$log")
+    [ "$total" -ge 1 ] && [ "$good" -eq "$total" ]
 }
 
 build_install() {   # rebuilds winhttp.dll from the current request.c and installs it in the engine and the prefix
