@@ -9,7 +9,8 @@
 # What it does, in order, stopping at the first problem:
 #   1. find ft2build.h (Homebrew's if present, else download FreeType 2.13.3's include folder)
 #   2. back up include/config.h, Makefile and the installed win32u.so
-#   3. re-run the SAME configure line recorded in config.log, plus FREETYPE_CFLAGS / FREETYPE_LIBS
+#   3. edit config.h (HAVE_FT2BUILD_H, SONAME_LIBFREETYPE) and the Makefile (FREETYPE_CFLAGS) in place:
+#      re-running configure needs bison 3, and macOS ships 2.3
 #   4. check config.h now defines HAVE_FT2BUILD_H and SONAME_LIBFREETYPE
 #   5. rebuild dlls/win32u/win32u.so and install it
 # Undo:   tools/mac_enable_freetype.sh --undo
@@ -88,24 +89,35 @@ for f in "$CFG" "$BUILD/Makefile" "$BUILD/config.status" "$INST"; do
     [ -f "$f" ] && { [ -f "$f.pre-freetype.bak" ] || cp "$f" "$f.pre-freetype.bak"; echo "saved $(basename "$f")"; }
 done
 
-echo "== configure line recorded in config.log"
-LINE=$(grep -m1 '^  \$ ' "$BUILD/config.log" | sed 's/^  \$ //')
-[ -n "$LINE" ] || { echo "STOP: no configure line in $BUILD/config.log"; exit 1; }
-echo "$LINE" | cut -c1-300
-case "$LINE" in */configure*|./configure*) ;; *) echo "STOP: unexpected configure line"; exit 1;; esac
-
-echo "== re-run configure with FreeType (output in out/enable-freetype-configure.log)"
-cd "$BUILD" || exit 1
-export SDKROOT="${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path)}"
-FREETYPE_CFLAGS="-I$FTINC" FREETYPE_LIBS="-L$(dirname "$FTLIB") -lfreetype" \
-    eval "$LINE" FREETYPE_CFLAGS=\"-I$FTINC\" FREETYPE_LIBS=\"-L$(dirname "$FTLIB") -lfreetype\" \
-    > "$REPO/out/enable-freetype-configure.log" 2>&1 \
-    || { echo "STOP: configure failed"; tail -15 "$REPO/out/enable-freetype-configure.log"; exit 1; }
-
+echo "== edit config.h and the Makefile directly (no configure: this Mac's bison is too old for it)"
+# These are exactly the three things configure writes when it finds FreeType: HAVE_FT2BUILD_H (+ the
+# optional HAVE_FREETYPE_*_H headers), SONAME_LIBFREETYPE, and FREETYPE_CFLAGS in the Makefile.
+grep -q "^FREETYPE_CFLAGS" "$BUILD/Makefile" || { echo "STOP: no FREETYPE_CFLAGS line in $BUILD/Makefile"; exit 1; }
+grep -q "FREETYPE_CFLAGS" "$SRC/dlls/win32u/Makefile.in" || echo "WARN: win32u/Makefile.in does not mention FREETYPE_CFLAGS"
+python3 - "$CFG" "$BUILD/Makefile" "$FTINC" "$(basename "$FTLIB")" <<'PY' || { echo "STOP: edit failed"; exit 1; }
+import os, re, sys
+cfg, mk, inc, soname = sys.argv[1:5]
+c = open(cfg).read()
+def define(c, name, value):
+    pat = "/* #undef %s */" % name
+    return c.replace(pat, "#define %s %s" % (name, value)) if pat in c else c
+c = define(c, "HAVE_FT2BUILD_H", "1")
+c = define(c, "SONAME_LIBFREETYPE", '"%s"' % soname)
+for m in re.findall(r"/\* #undef (HAVE_FREETYPE_(\w+)_H) \*/", c):
+    hdr = os.path.join(inc, "freetype", m[1].lower() + ".h")
+    if os.path.exists(hdr):
+        c = define(c, m[0], "1"); print("  also", m[0])
+open(cfg, "w").write(c)
+t = open(mk).read()
+t2 = re.sub(r"(?m)^FREETYPE_CFLAGS\s*=.*$", "FREETYPE_CFLAGS = -I" + inc, t)
+assert t2 != t or ("-I" + inc) in t, "FREETYPE_CFLAGS not changed"
+open(mk, "w").write(t2)
+PY
 echo "== config.h now"
-grep -E "HAVE_FT2BUILD_H|SONAME_LIBFREETYPE" "$CFG"
-have_ft || { echo "STOP: configure did not find FreeType; see out/enable-freetype-configure.log"; grep -i freetype "$REPO/out/enable-freetype-configure.log" | tail -8; exit 1; }
-grep -q SONAME_LIBFREETYPE "$CFG" || echo "WARN: no SONAME_LIBFREETYPE; Wine may not find the library at run time"
+grep -E "HAVE_FT2BUILD_H|SONAME_LIBFREETYPE|HAVE_FREETYPE_" "$CFG"
+have_ft || { echo "STOP: HAVE_FT2BUILD_H still not defined"; exit 1; }
+grep -E "^FREETYPE_CFLAGS" "$BUILD/Makefile"
+touch "$SRC/dlls/win32u/freetype.c"     # force a rebuild even if dependency tracking misses config.h
 
 echo "== rebuild win32u"
 if ! command -v x86_64-w64-mingw32-gcc >/dev/null; then
