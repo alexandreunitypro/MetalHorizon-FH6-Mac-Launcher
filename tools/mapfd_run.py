@@ -81,6 +81,8 @@ def main():
     env = dict(os.environ)
     env["WINE_DLL_FILE_MAP"] = f"{fd}:{nt_path}"
     env.setdefault("WINEDEBUG", "err+all")
+    # a new prefix otherwise stops on the hidden "install Mono/Gecko?" prompt
+    env.setdefault("WINEDLLOVERRIDES", "mscoree,mshtml=")
     dyld = args.dyld_library_path
     if dyld is None and sys.platform == "darwin":
         dyld = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(args.wine))), "lib")
