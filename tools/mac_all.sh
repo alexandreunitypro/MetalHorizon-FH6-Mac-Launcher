@@ -8,7 +8,7 @@ R="$REPO/out/report.txt"; mkdir -p out
 echo "== fixes"
 bash tools/mac_fix_leaf_unwind.sh 2>&1 | grep -E "STOP|done|already|updated|using|error" | tail -8
 echo "== game (max ${1:-150}s)"
-FH6_DEBUG="${FH6_DEBUG:-+timestamp,+loaddll,warn+process,warn+seh,+seh,err+all}" bash tools/mac_launch_fh6.sh "${1:-150}" 2>&1 | sed -n '/== summary/,/-- last 25/p' | head -16
+FH6_DEBUG="${FH6_DEBUG:-+timestamp,+loaddll,warn+process,warn+seh,+seh,+unwind,err+all}" bash tools/mac_launch_fh6.sh "${1:-150}" 2>&1 | sed -n '/== summary/,/-- last 25/p' | head -16
 L=out/fh6-after.log
 echo "== crash"
 grep -n -m8 "Unhandled\|start_debugger\|personality routine\|unwinding as leaf\|terminating itself\|exe:4" "$L" | cut -c1-200
@@ -16,5 +16,7 @@ n=$(grep -n -m1 "Unhandled" "$L" | cut -d: -f1)
 [ -n "$n" ] && sed -n "$((n>25?n-25:1)),${n}p" "$L" | grep -v "FHTRACE\|ILLEGAL_INSTRUCTION\|c000001d\|call_vectored\|segv_handler\|dispatch_exception r\|sigsys" | cut -c1-200
 echo "== null call"
 python3 tools/mac_null_call_report.py "$L"
+echo "== bad handler"
+python3 tools/mac_bad_handler_report.py "$L" | tail -45
 } 2>&1 | tee "$R"
 pbcopy < "$R" && echo "== RAPPORT COPIE : colle-le dans le chat (Cmd+V)"
