@@ -8,7 +8,7 @@ R="$REPO/out/report.txt"; mkdir -p out
 echo "== fixes"
 bash tools/mac_fix_leaf_unwind.sh 2>&1 | grep -E "STOP|done|already|updated|using|error" | tail -8
 echo "== game (max ${1:-150}s)"
-bash tools/mac_launch_fh6.sh "${1:-150}" 2>&1 | sed -n '/== summary/,$p' | head -20
+FH6_DEBUG="${FH6_DEBUG:-+timestamp,+loaddll,warn+process,warn+seh,err+all}" bash tools/mac_launch_fh6.sh "${1:-150}" 2>&1 | sed -n '/== summary/,$p' | head -20
 L=out/fh6-after.log
 echo "== crash"
 grep -n -m8 "Unhandled\|start_debugger\|personality routine\|unwinding as leaf\|terminating itself\|exe:4" "$L" | cut -c1-200
