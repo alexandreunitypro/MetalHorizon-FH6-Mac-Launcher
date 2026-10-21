@@ -3,11 +3,11 @@
 # Cause (proved by tools/fontprobe): config.h has `#undef HAVE_FT2BUILD_H`, so win32u's font engine is not
 # compiled in and GDI sees 0 font families (GetDialogBaseUnits = 0, buttons drawn empty).
 #
-# This Wine is x86_64 (Rosetta). Headers come from Homebrew's freetype (any arch, headers are text); the
+# This Wine is x86_64 (Rosetta). Headers come from FreeType's official source (downloaded, checksum checked, only the include folder is kept in $WORK/freetype-headers); the
 # library is CrossOver.app's x86_64 libfreetype in lib64 (Wine dlopens it at run time, SONAME_LIBFREETYPE).
 #
 # What it does, in order, stopping at the first problem:
-#   1. find ft2build.h (installs Homebrew freetype if brew exists and no header is found)
+#   1. find ft2build.h (Homebrew's if present, else download FreeType 2.13.3's include folder)
 #   2. back up include/config.h, Makefile and the installed win32u.so
 #   3. re-run the SAME configure line recorded in config.log, plus FREETYPE_CFLAGS / FREETYPE_LIBS
 #   4. check config.h now defines HAVE_FT2BUILD_H and SONAME_LIBFREETYPE
@@ -45,21 +45,39 @@ FTLIB=$(ls "$CX"/lib64/libfreetype.6.dylib "$CX"/lib/libfreetype.6.dylib 2>/dev/
 echo "== headers (ft2build.h)"
 FTINC=""
 find_inc() {
-    for d in /opt/homebrew/include/freetype2 /usr/local/include/freetype2 /opt/local/include/freetype2 \
-             "$WORK"/*/include/freetype2 "$WORK"/*/*/include/freetype2; do
+    for d in "$WORK"/freetype-headers/*/include /opt/homebrew/include/freetype2 /usr/local/include/freetype2 \
+             /opt/local/include/freetype2; do
         [ -f "$d/ft2build.h" ] && { FTINC="$d"; return 0; }
+    done
+    return 1
+}
+# Wine only needs the headers (it dlopens CrossOver's libfreetype at run time), so no Homebrew and no
+# build: fetch the official FreeType 2.13.3 source, check its SHA-256, and keep only its include folder.
+FT_VER=2.13.3
+FT_SHA=0550350666d427c74daeb85d5ac7bb353acba5f76956395995311a9c6f063289
+fetch_headers() {
+    local dst="$WORK/freetype-headers" tgz="$WORK/freetype-headers/freetype-$FT_VER.tar.xz" u
+    mkdir -p "$dst"
+    for u in "https://download.savannah.gnu.org/releases/freetype/freetype-$FT_VER.tar.xz" \
+             "https://sourceforge.net/projects/freetype/files/freetype2/$FT_VER/freetype-$FT_VER.tar.xz/download" \
+             "https://download-mirror.savannah.gnu.org/releases/freetype/freetype-$FT_VER.tar.xz"; do
+        rm -f "$tgz"
+        curl -fsSL --max-time 180 -o "$tgz" "$u" 2>/dev/null || continue
+        [ "$(shasum -a 256 "$tgz" | cut -d' ' -f1)" = "$FT_SHA" ] || { echo "bad checksum from $u, trying the next source"; continue; }
+        tar -xJf "$tgz" -C "$dst" "freetype-$FT_VER/include" && { echo "headers from $u"; rm -f "$tgz"; return 0; }
     done
     return 1
 }
 find_inc
 if [ -z "$FTINC" ]; then
-    BREW=$(command -v brew || ls /opt/homebrew/bin/brew /usr/local/bin/brew 2>/dev/null | head -1)
-    if [ -n "$BREW" ] && [ "${1:-}" != "--check" ]; then
-        echo "no header found; installing Homebrew freetype (undo: brew uninstall freetype)"
-        "$BREW" install freetype && find_inc
+    if [ "${1:-}" = "--check" ]; then
+        echo "no header found; the real run will download FreeType $FT_VER's include folder (about 2.6 MB, checksum verified)"
+    else
+        echo "no header found; downloading FreeType $FT_VER (checksum verified), keeping only include/"
+        fetch_headers && find_inc
     fi
 fi
-[ -n "$FTINC" ] && echo "$FTINC" || { echo "STOP: no ft2build.h. Install Homebrew (https://brew.sh) then: brew install freetype"; exit 1; }
+[ -n "$FTINC" ] && echo "$FTINC" || { [ "${1:-}" = "--check" ] && echo "(not yet)" || { echo "STOP: could not get ft2build.h"; exit 1; }; }
 
 [ "${1:-}" = "--check" ] && { echo "== check only: nothing changed"; exit 0; }
 have_ft && grep -q SONAME_LIBFREETYPE "$CFG" && { echo "already enabled"; exit 0; }
