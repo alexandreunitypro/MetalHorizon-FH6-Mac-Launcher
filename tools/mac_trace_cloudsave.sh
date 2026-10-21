@@ -45,7 +45,8 @@ if ! command -v x86_64-w64-mingw32-gcc >/dev/null; then
     export PATH="$REPO/out/cross-bin:$(dirname "$CC"):$PATH"
 fi
 echo "== build xgameruntime"
-make -C "$BUILD" dlls/xgameruntime > "$REPO/out/trace-cloudsave-make.log" 2>&1 \
+touch "$F"   # the plain "dlls/xgameruntime" target did nothing; name the real file
+make -C "$BUILD" dlls/xgameruntime/x86_64-windows/xgameruntime.dll > "$REPO/out/trace-cloudsave-make.log" 2>&1 \
     || { echo "STOP: build failed"; grep -m5 -E "error|Error" "$REPO/out/trace-cloudsave-make.log"; exit 1; }
 BUILT="$BUILD/dlls/xgameruntime/x86_64-windows/xgameruntime.dll"
 [ -f "$BUILT" ] || BUILT="$(find "$BUILD/dlls/xgameruntime" -name xgameruntime.dll | head -1)"
