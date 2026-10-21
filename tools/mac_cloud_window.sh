@@ -20,6 +20,6 @@ if [ -n "${START:-}" ] && [ -n "${FAIL:-}" ]; then
     echo "=== fenetre $START - $FAIL (sans bruit, 100 max)"
     sed -n "${START},${FAIL}p" "$LOG" | grep -vE "$NOISE" | cut -c1-260 | head -100
 fi
-} > "$OUT" 2>&1
+} 2>&1 | sed -E 's/XBL3\.0 x=[^";]*;[A-Za-z0-9._+\/=-]*/XBL3.0 <masque>/g; s/eyJ[A-Za-z0-9._-]*/<jwt masque>/g; s/(L"Signature": L")[^"]*/\1<masque>/; s/(Signature:)[A-Za-z0-9+\/=]*/\1<masque>/g' > "$OUT"
 wc -l "$OUT"
 open -e "$OUT"
