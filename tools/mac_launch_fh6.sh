@@ -18,9 +18,15 @@ export CX_GRAPHICS_BACKEND=d3dmetal
 export CX_APPLEGPTK_LIBD3DSHARED_PATH="$GPTK/libd3dshared.dylib"
 export WINEPREFIX="$PREFIX"
 export D3DM_MTL4=1
-export D3DM_VENDOR_ID=32902
-export D3DM_DEVICE_ID=22177
-export D3DM_DEVICE_DESCRIPTION="Intel(R) Arc(TM) A750 Graphics"
+# GPU reported to the game. D3DMetal is AMD by default; FH6 then takes an AMD-only path and crashes
+# (FHE21). Highball's recipe reports an NVIDIA RTX 4070 (and so unlocks Reflex/DLSS); an Intel Arc
+# A750 also works. FH6_GPU=nvidia (default) | amd | intel.
+case "${FH6_GPU:-nvidia}" in
+    intel) export D3DM_VENDOR_ID=32902 D3DM_DEVICE_ID=22177 D3DM_DEVICE_DESCRIPTION="Intel(R) Arc(TM) A750 Graphics" ;;
+    amd)   export D3DM_VENDOR_ID=4098 D3DM_DEVICE_ID=29631 D3DM_DEVICE_DESCRIPTION="AMD Radeon RX 6800 XT" ;;
+    *)     export D3DM_VENDOR_ID=4318 D3DM_DEVICE_ID=10118 D3DM_DEVICE_DESCRIPTION="NVIDIA GeForce RTX 4070" ;;
+esac
+echo "GPU reported to the game: $D3DM_DEVICE_DESCRIPTION"
 export WINEMSYNC=1
 export WINEDLLPATH_PREPEND="$ENGINE/renderers/d3dmetal-tsshim/wine"
 export HB_D3D12_REAL="Z:$ENGINE/renderers/d3dmetal-tsshim/wine/x86_64-windows/apd12.dll"
@@ -39,10 +45,20 @@ if [ -n "${FH6_CX_GPTK:-}" ]; then
     # FH6_D3DM4=1: same CrossOver d3d12 halves, but Apple's D3DMetal 4.0b3 (GPTK4 folder). It reports
     # shader model 6.8; D3DMetal 3.0 stops at 6.6 (tools/mac_d3d12_mix.sh, B vs A).
     [ -n "${FH6_D3DM4:-}" ] && CXEXT="$GPTK"
-    unset HB_D3D12_REAL
-    export WINEDLLPATH_PREPEND="$CX/lib64/apple_gptk/wine"
     export CX_APPLEGPTK_LIBD3DSHARED_PATH="$CXEXT/libd3dshared.dylib"
     export DYLD_LIBRARY_PATH="$ENGINE/lib:$CX/lib64:$CXEXT" DYLD_FRAMEWORK_PATH="$CXEXT"
+    # The Highball shim (tools/mac_setup_tsshim.sh) in front of CrossOver's d3d12 clears FH205/FH206.
+    # FH6_NO_SHIM=1 skips it; without the built shim folder we also fall back to the plain path.
+    HBSHIM="$ENGINE/renderers/d3dmetal-tsshim-hb/wine"
+    if [ -z "${FH6_NO_SHIM:-}" ] && [ -f "$HBSHIM/x86_64-windows/d3d12.dll" ]; then
+        export WINEDLLPATH_PREPEND="$HBSHIM:$CX/lib64/apple_gptk/wine"
+        export HB_D3D12_REAL="Z:$HBSHIM/x86_64-windows/apd12.dll"
+        echo "Highball shim in front (shader-model/depth-resolve/append-offsets); real d3d12 = CrossOver"
+    else
+        unset HB_D3D12_REAL
+        export WINEDLLPATH_PREPEND="$CX/lib64/apple_gptk/wine"
+        [ -z "${FH6_NO_SHIM:-}" ] && echo "note: shim not built yet (run tools/mac_setup_tsshim.sh) -> FH205/FH206 will persist"
+    fi
     echo "using CrossOver.app GPTK, D3DMetal from $CXEXT"
 fi
 
