@@ -214,4 +214,6 @@ Chaque étape a été vérifiée sur le Mac de l'utilisateur. Les logs sont dans
 | Chemin court pris (`Z:\Users\alexandre\FH6`, dossier renommé par `tools/mac_move_short.sh`) | Le jeu va plus loin : il ouvre `media\ui\fonts.zip`, puis affiche « Avertissement de compatibilité de Forza Horizon 6 » : *« Votre carte graphique n'est pas prise en charge (code : FH205) »*, avec les boutons Quitter et En savoir plus | Changer la carte présentée n'y change rien (essai NVIDIA retiré, réglages d'origine remis). D'après les notes de Highball 0.10.9, ce message vient d'un écart de *shader model* dans la couche DirectX 12 : voir `tools/d3d12probe features` |
 | Unités de dialogue 0,0 | `tools/fontprobe` : GDI voit 0 famille de polices, et toutes les métriques sont à 0 | En cours : FreeType absent du `win32u.so` compilé ? |
 
+| Shader model annoncé (`tools/mac_d3d12_features.sh`, `tools/mac_d3d12_mix.sh`) | D3DMetal 3.0 (CrossOver.app) : 6.6 au plus. **D3DMetal 4.0b3 avec les d3d12 de CrossOver : 6.8**, conforme à la règle (min de la demande et du support). Les d3d12 du moteur avec 4.0b3 plantent toujours | `FH6_D3DM4=1` (avec `FH6_CX_GPTK=1`) |
+
 Le blocage décrit dans la mission (`xgameruntime.dll` jamais chargée) est donc levé. La suite se joue après l'écran de démarrage, sur un lancement plus long.

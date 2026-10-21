@@ -36,11 +36,14 @@ if [ -n "${FH6_NO_TSSHIM:-}" ]; then unset WINEDLLPATH_PREPEND HB_D3D12_REAL; ec
 if [ -n "${FH6_CX_GPTK:-}" ]; then
     CX="/Applications/CrossOver.app/Contents/SharedSupport/CrossOver"
     CXEXT="$CX/lib64/apple_gptk/external"
+    # FH6_D3DM4=1: same CrossOver d3d12 halves, but Apple's D3DMetal 4.0b3 (GPTK4 folder). It reports
+    # shader model 6.8; D3DMetal 3.0 stops at 6.6 (tools/mac_d3d12_mix.sh, B vs A).
+    [ -n "${FH6_D3DM4:-}" ] && CXEXT="$GPTK"
     unset HB_D3D12_REAL
     export WINEDLLPATH_PREPEND="$CX/lib64/apple_gptk/wine"
     export CX_APPLEGPTK_LIBD3DSHARED_PATH="$CXEXT/libd3dshared.dylib"
     export DYLD_LIBRARY_PATH="$ENGINE/lib:$CX/lib64:$CXEXT" DYLD_FRAMEWORK_PATH="$CXEXT"
-    echo "using CrossOver.app GPTK"
+    echo "using CrossOver.app GPTK, D3DMetal from $CXEXT"
 fi
 
 # FH6 refuses to run from a long folder ("Installation path is too long", message box seen on the Mac).
