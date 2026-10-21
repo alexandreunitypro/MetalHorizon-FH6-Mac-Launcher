@@ -13,3 +13,7 @@ echo "== font trace (errors, FreeType, directories)"
 grep -i "freetype\|err:font\|load_directory\|data_dir\|warn:font" "$REPO/out/fontprobe.log" | awk '!s[$0]++' | head -15
 echo "== font lib: $(ls "$ENGINE"/lib/libfreetype* /Applications/CrossOver.app/Contents/SharedSupport/CrossOver/lib64/libfreetype* 2>/dev/null | head -3 | tr '\n' ' ')"
 "$ENGINE/bin/wineserver" -k 2>/dev/null
+echo "== is FreeType compiled into win32u.so?"
+strings "$ENGINE/lib/wine/x86_64-unix/win32u.so" | grep -i "freetype" | head -3
+strings /Applications/CrossOver.app/Contents/SharedSupport/CrossOver/lib/wine/x86_64-unix/win32u.so | grep -i "freetype" | head -3 | sed 's/^/CrossOver: /'
+grep -i "^ *#define SONAME_LIBFREETYPE\|HAVE_FT2BUILD" /Users/alexandre/Documents/Codex/2026-10-19/goal-reprend-son-travail-on-invente/work/crossover-source/build-x64-cross/include/config.h

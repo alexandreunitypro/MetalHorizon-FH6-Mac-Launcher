@@ -18,9 +18,14 @@ export CX_GRAPHICS_BACKEND=d3dmetal
 export CX_APPLEGPTK_LIBD3DSHARED_PATH="$GPTK/libd3dshared.dylib"
 export WINEPREFIX="$PREFIX"
 export D3DM_MTL4=1
-export D3DM_VENDOR_ID=32902
-export D3DM_DEVICE_ID=22177
-export D3DM_DEVICE_DESCRIPTION="Intel(R) Arc(TM) A750 Graphics"
+# GPU shown to the game. With the Intel Arc A750 it says "Votre carte graphique n'est pas prise en
+# charge (code FH205)" and only offers Quit. FH6_GPU=nvidia (default) | amd | intel (the old one).
+case "${FH6_GPU:-nvidia}" in
+    intel)  export D3DM_VENDOR_ID=32902 D3DM_DEVICE_ID=22177 D3DM_DEVICE_DESCRIPTION="Intel(R) Arc(TM) A750 Graphics" ;;
+    amd)    export D3DM_VENDOR_ID=4098  D3DM_DEVICE_ID=29631 D3DM_DEVICE_DESCRIPTION="AMD Radeon RX 6800 XT" ;;
+    *)      export D3DM_VENDOR_ID=4318  D3DM_DEVICE_ID=10118 D3DM_DEVICE_DESCRIPTION="NVIDIA GeForce RTX 4070" ;;
+esac
+echo "GPU shown to the game: $D3DM_DEVICE_DESCRIPTION"
 export WINEMSYNC=1
 export WINEDLLPATH_PREPEND="$ENGINE/renderers/d3dmetal-tsshim/wine"
 export HB_D3D12_REAL="Z:$ENGINE/renderers/d3dmetal-tsshim/wine/x86_64-windows/apd12.dll"

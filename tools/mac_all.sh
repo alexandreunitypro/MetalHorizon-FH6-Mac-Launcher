@@ -27,6 +27,9 @@ P=/Users/alexandre/Documents/Codex/2026-10-19/goal-reprend-son-travail-on-invent
 E=/Users/alexandre/Documents/Codex/2026-10-19/goal-reprend-son-travail-on-invente/work/crossover-source/out-x64/engine
 echo "prefix Fonts: $(ls "$P/drive_c/windows/Fonts" 2>/dev/null | wc -l | tr -d ' ') files; engine fonts: $(ls "$E/share/wine/fonts" 2>/dev/null | wc -l | tr -d ' ') files"
 grep -m5 -i "font" "$L" | grep -v ":seh:" | cut -c1-160
+echo "== dialog texts (message boxes and warnings)"
+grep "WIN_CreateWindowEx L\"" "$L" | grep -v 'WIN_CreateWindowEx L""' | grep "Static\|#32770" | sed 's/.*WIN_CreateWindowEx //; s/ L"[^"]*"->.*//' | awk '!s[$0]++' | head -8
+grep -m1 "DXGI\|adapter.*desc\|D3DM_DEVICE" "$L" | cut -c1-160
 echo "== MESSAGE BOX TEXT"
 grep "FH6 message box" "$L" | sed -E "s/.*FH6 message box //" | head -20
 grep -m3 "DIALOG_CreateIndirect units" "$L" | cut -c1-120
