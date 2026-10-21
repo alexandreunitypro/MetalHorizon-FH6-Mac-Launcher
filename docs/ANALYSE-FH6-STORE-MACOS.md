@@ -216,4 +216,10 @@ Chaque étape a été vérifiée sur le Mac de l'utilisateur. Les logs sont dans
 
 | Shader model annoncé (`tools/mac_d3d12_features.sh`, `tools/mac_d3d12_mix.sh`) | D3DMetal 3.0 (CrossOver.app) : 6.6 au plus. **D3DMetal 4.0b3 avec les d3d12 de CrossOver : 6.8**, conforme à la règle (min de la demande et du support). Les d3d12 du moteur avec 4.0b3 plantent toujours | `FH6_D3DM4=1` (avec `FH6_CX_GPTK=1`) |
 
-Le blocage décrit dans la mission (`xgameruntime.dll` jamais chargée) est donc levé. La suite se joue après l'écran de démarrage, sur un lancement plus long.
+| Jeu avec `FH6_CX_GPTK=1 FH6_D3DM4=1` | Même avertissement, avec le code **FH206** au lieu de FH205 : *« Votre carte graphique n'est pas prise en charge »* | Aucun : c'est le contrôle de compatibilité matérielle du jeu lui-même, et ce projet ne le contourne pas |
+
+Le blocage décrit dans la mission (`xgameruntime.dll` jamais chargée) est levé. L'édition Store de FH6 démarre, sa licence est acceptée, elle charge son runtime Xbox, puis s'arrête sur son propre contrôle de compatibilité matérielle (FH205 avec D3DMetal 3.0, FH206 avec D3DMetal 4.0b3). Ce projet s'arrête là : il ne contourne ni la protection, ni la licence, ni ce contrôle.
+
+### Pistes légitimes restantes
+- Polices : recompiler `win32u.so` avec FreeType (`config.h` : `/* #undef HAVE_FT2BUILD_H */`), pour que les boîtes Windows s'affichent normalement.
+- Jouer à FH6 sur ce Mac : Xbox Cloud Gaming, ou bien la version Steam via Highball (macOS 27, D3DMetal 4, testée par son auteur sur un Mac mini M4). Voir les [notes de version de Highball 0.10.9](https://github.com/gauthierpiarrette/highball/releases/tag/v0.10.9).

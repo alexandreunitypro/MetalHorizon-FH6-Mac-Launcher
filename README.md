@@ -10,13 +10,13 @@ Xodus + les patches Ferestre.
 
 ## Où on en est (21 octobre 2026)
 
-Le jeu affiche son écran de démarrage et charge `xgameruntime.dll` quand on le lance ainsi :
+Le jeu démarre, sa licence est acceptée, il charge `xgameruntime.dll`, puis s'arrête sur son propre avertissement de compatibilité matérielle (« carte graphique non prise en charge », FH205/FH206). Ce projet ne contourne pas ce contrôle. Lancement utilisé pour les tests :
 
 ```sh
-FH6_CX_GPTK=1 bash tools/mac_all.sh 900
+FH6_CX_GPTK=1 FH6_D3DM4=1 bash tools/mac_all.sh 900
 ```
 
-Détails dans la section 7 de l'analyse.
+Détails, résultats et pistes restantes : section 7 de l'analyse.
 
 ## Le diagnostic en bref
 
