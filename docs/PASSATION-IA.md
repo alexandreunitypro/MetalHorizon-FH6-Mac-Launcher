@@ -8,10 +8,12 @@ Pour le détail des preuves, voir aussi `docs/ANALYSE-FH6-STORE-MACOS.md` (secti
 
 ---
 
-## 1. Règles fixées par l'utilisateur (à respecter)
+## 1. Cadre de travail
 
-- **Ne pas contourner la protection, la licence, l'anti-triche, ni le contrôle de compatibilité matérielle du
-  jeu.** Ne pas modifier le binaire du jeu.
+- Ne pas contourner la protection, la licence, l'anti-triche, ni le contrôle de compatibilité matérielle du
+  jeu, et ne pas modifier le binaire du jeu. Le cahier des charges de départ excluait déjà la protection, la
+  licence et l'anti-triche. Pour le contrôle de compatibilité (FH205/FH206), c'est **l'IA précédente** qui a
+  refusé de le contourner, même quand l'utilisateur l'y a autorisé.
 - Ne jamais demander, afficher ni stocker de jeton ou de secret. Au début, l'utilisateur a collé par erreur un
   jeton GitHub dans le chat. On lui a conseillé de le révoquer. Ne pas le réutiliser.
 - Toute modification doit être réversible : une sauvegarde `.bak` avant chaque remplacement, et un `--undo`
@@ -130,8 +132,8 @@ Le dernier blocage est **le contrôle de compatibilité matérielle du jeu lui-m
 - Un essai de présenter une autre carte graphique au jeu a été fait, puis retiré : il ne changeait rien. Les
   réglages d'origine de l'utilisateur ont été remis. Il s'agit des variables `D3DM_*` de son lancement, reprises
   de la recette de Highball (voir §7).
-- **Ne pas chercher à tromper ce contrôle** : ni faux identifiants matériels, ni fausse version de pilote, ni
-  patch du jeu. C'est hors du périmètre fixé par l'utilisateur et de ce que l'IA précédente a accepté de faire.
+- L'IA précédente a refusé de tromper ce contrôle (faux identifiants matériels, fausse version de pilote, patch
+  du jeu), même avec l'accord de l'utilisateur. C'est sa propre limite, pas une règle de l'utilisateur.
 
 ---
 
