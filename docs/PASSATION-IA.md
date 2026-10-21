@@ -156,6 +156,7 @@ aucun journal dans ce mode : pour diagnostiquer, utiliser `mac_all.sh` / `mac_la
 
 **Expérience de vitesse (option, désactivée par défaut, non mesurée sur FH6)** : `FH6_AVX=1` (`ROSETTA_ADVERTISE_AVX=1`). **MetalFX : refusé par l'utilisateur, ne pas le proposer ni l'ajouter.** Mesuré avec `tools/mac_cpuid_probe.sh` (macOS 27.0.1, M5 Pro) : **sans** le réglage Rosetta annonce `AVX: no / AVX2: no / OSXSAVE: no` ;
 **avec** : `AVX, AVX2, FMA, BMI2: yes`. Utilisation : `FH6_AVX=1 bash tools/jouer.sh`. Comparer le compteur d'images au même endroit.
+`FH6_HUD=1` (`MTL_HUD_ENABLED=1`) : HUD de performance Metal d'Apple (images/s, régularité, mémoire, thermique ; métriques GPTK : goulot CPU, sur-synchronisation D3D12). Aide de mesure, pas encore vérifiée avec FH6.
 Highball propose aussi un moteur FEX (ARM64EC) mais son README le donne « à moins de 20 % de Rosetta » : préparation à la fin de Rosetta (macOS 28), pas un gain.
 
 ### 4.1 La commande de référence

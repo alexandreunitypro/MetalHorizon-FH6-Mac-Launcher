@@ -21,6 +21,9 @@ export D3DM_MTL4=1
 # Opt-in speed experiment (community-documented, NOT yet measured on FH6; compare the in-game counter with and without):
 #   FH6_AVX=1     Rosetta announces AVX/AVX2/FMA/BMI2 to the game (off by default: tools/mac_cpuid_probe.sh showed AVX: no without it)
 [ -n "${FH6_AVX:-}" ] && export ROSETTA_ADVERTISE_AVX=1 && echo "experiment: ROSETTA_ADVERTISE_AVX=1"
+# FH6_HUD=1: Apple's Metal Performance HUD over the game (FPS, frame pacing, memory, thermal state; with D3DMetal also GPTK metrics).
+# Measuring aid only; it costs a little speed itself. Not yet checked to show up with FH6 under this Wine.
+[ -n "${FH6_HUD:-}" ] && export MTL_HUD_ENABLED=1 && echo "measuring aid: MTL_HUD_ENABLED=1"
 # GPU reported to the game. D3DMetal is AMD by default; FH6 then takes an AMD-only path and crashes
 # (FHE21). Highball's recipe reports an NVIDIA RTX 4070 (and so unlocks Reflex/DLSS); an Intel Arc
 # A750 also works. FH6_GPU=nvidia (default) | amd | intel.
