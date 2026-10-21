@@ -12,7 +12,7 @@ bash tools/mac_trace_msgbox.sh 2>&1 | grep -E "STOP|done|already|error" | tail -
 bash tools/mac_trace_null_call.sh 2>&1 | grep -E "STOP|done|already|error" | tail -5
 echo "== game (max ${1:-150}s)"
 FH6_DEBUG="${FH6_DEBUG:-+timestamp,+loaddll,warn+process,warn+seh,+seh,+unwind,+win,+dialog,err+all}" bash tools/mac_launch_fh6.sh "${1:-150}" 2>&1 | sed -n '/== summary/,/-- last 25/p' | head -16
-L=out/fh6-after.log
+L=out/fh6-small.log; [ -s "$L" ] || L=out/fh6-after.log
 echo "== path the game sees"
 grep -m1 -o "env=15:[^|]*" "$L"
 echo "== crash"

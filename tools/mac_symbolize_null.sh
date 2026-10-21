@@ -2,7 +2,7 @@
 # Names the functions around the NULL call found in out/fh6-after.log ("FH6 null call" lines),
 # with atos, and lists what that host library links to. Read-only.
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-L="$REPO/out/fh6-after.log"
+L="$REPO/out/fh6-small.log"; [ -s "$L" ] || L="$REPO/out/fh6-after.log"
 grep "FH6 null call" "$L" | head -12 | while read -r line; do
     addr=$(echo "$line" | sed -E 's/.*stack\[[0-9]+\]=(0x[0-9a-f]+) .*/\1/')
     file=$(echo "$line" | sed -E 's/.*stack\[[0-9]+\]=0x[0-9a-f]+ (.*)\+0x[0-9a-f]+.*/\1/')

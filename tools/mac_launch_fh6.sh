@@ -71,10 +71,18 @@ wait "$PID" 2>/dev/null
 WINEPREFIX="$PREFIX" "$ENGINE/bin/wineserver" -k 2>/dev/null || true
 
 echo "== summary ($LOG)"
-echo "lines: $(wc -l < "$LOG")   ran for about ${i}s"
-echo "-- fd reopen:";            grep -m3 "cannot be reopened" "$LOG" || echo "ok (no 'cannot be reopened')"
-echo "-- image served:";         grep -c "served from the mapped image descriptor" "$LOG"
-echo "-- xgameruntime:";         grep -m3 -i "xgameruntime" "$LOG" || echo "NOT loaded"
-echo "-- self termination:";     grep -m3 "terminating itself abnormally" "$LOG" || echo "none"
-echo "-- illegal instructions:"; grep -c "c000001d" "$LOG"
-echo "-- last 25 lines:";        tail -25 "$LOG"
+# one pass over the (huge) log: count the traps, keep everything but the per-trap seh/unwind lines
+SMALL="$REPO/out/fh6-small.log"
+LC_ALL=C awk -v cnt="$REPO/out/fh6-counts.txt" '
+    /c000001d/ { ill++ }
+    /:seh:|:unwind:/ && !/FH6 null call|no module for rip|start_debugger|personality routine|Unhandled|NtRaiseException/ { next }
+    { print }
+    END { print NR, ill + 0 > cnt }' "$LOG" > "$SMALL"
+read TOTAL ILL < "$REPO/out/fh6-counts.txt"
+echo "lines: $TOTAL   ran for about ${i}s"
+echo "-- fd reopen:";            grep -m3 "cannot be reopened" "$SMALL" || echo "ok (no 'cannot be reopened')"
+echo "-- image served:";         grep -c "served from the mapped image descriptor" "$SMALL"
+echo "-- xgameruntime:";         grep -m3 -i "xgameruntime" "$SMALL" || echo "NOT loaded"
+echo "-- self termination:";     grep -m3 "terminating itself abnormally" "$SMALL" || echo "none"
+echo "-- illegal instructions:"; echo "$ILL"
+echo "-- last 25 lines:";        tail -25 "$SMALL"
