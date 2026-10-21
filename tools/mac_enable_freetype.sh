@@ -1,0 +1,103 @@
+#!/bin/bash
+# Turn FreeType on in the self-built Wine so message boxes and every Wine dialog draw their text.
+# Cause (proved by tools/fontprobe): config.h has `#undef HAVE_FT2BUILD_H`, so win32u's font engine is not
+# compiled in and GDI sees 0 font families (GetDialogBaseUnits = 0, buttons drawn empty).
+#
+# This Wine is x86_64 (Rosetta). Headers come from Homebrew's freetype (any arch, headers are text); the
+# library is CrossOver.app's x86_64 libfreetype in lib64 (Wine dlopens it at run time, SONAME_LIBFREETYPE).
+#
+# What it does, in order, stopping at the first problem:
+#   1. find ft2build.h (installs Homebrew freetype if brew exists and no header is found)
+#   2. back up include/config.h, Makefile and the installed win32u.so
+#   3. re-run the SAME configure line recorded in config.log, plus FREETYPE_CFLAGS / FREETYPE_LIBS
+#   4. check config.h now defines HAVE_FT2BUILD_H and SONAME_LIBFREETYPE
+#   5. rebuild dlls/win32u/win32u.so and install it
+# Undo:   tools/mac_enable_freetype.sh --undo
+# Report: tools/mac_enable_freetype.sh --check   (changes nothing)
+set -u
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+WORK="${WORK:-/Users/alexandre/Documents/Codex/2026-10-19/goal-reprend-son-travail-on-invente/work}"
+SRC="$WORK/crossover-source/sources/wine"
+BUILD="$WORK/crossover-source/build-x64-cross"
+ENGINE="$WORK/crossover-source/out-x64/engine"
+CX="/Applications/CrossOver.app/Contents/SharedSupport/CrossOver"
+CFG="$BUILD/include/config.h"
+INST="$ENGINE/lib/wine/x86_64-unix/win32u.so"
+mkdir -p "$REPO/out"; exec > >(tee "$REPO/out/enable-freetype.log") 2>&1
+
+if [ "${1:-}" = "--undo" ]; then
+    for f in "$CFG" "$BUILD/Makefile" "$BUILD/config.status" "$INST"; do
+        [ -f "$f.pre-freetype.bak" ] && cp "$f.pre-freetype.bak" "$f" && echo "restored $(basename "$f")"
+    done
+    exit 0
+fi
+
+have_ft() { grep -q "^#define HAVE_FT2BUILD_H 1" "$CFG" 2>/dev/null; }
+
+echo "== state"
+if have_ft; then echo "config.h: HAVE_FT2BUILD_H is defined"; else echo "config.h: FreeType NOT enabled"; fi
+grep -E "SONAME_LIBFREETYPE" "$CFG" 2>/dev/null || echo "config.h: no SONAME_LIBFREETYPE"
+
+echo "== library (x86_64, for Wine to dlopen)"
+FTLIB=$(ls "$CX"/lib64/libfreetype.6.dylib "$CX"/lib/libfreetype.6.dylib 2>/dev/null | head -1)
+[ -n "$FTLIB" ] && { echo "$FTLIB"; file "$FTLIB" | sed 's/^[^:]*: //'; } || echo "no libfreetype in CrossOver.app"
+
+echo "== headers (ft2build.h)"
+FTINC=""
+find_inc() {
+    for d in /opt/homebrew/include/freetype2 /usr/local/include/freetype2 /opt/local/include/freetype2 \
+             "$WORK"/*/include/freetype2 "$WORK"/*/*/include/freetype2; do
+        [ -f "$d/ft2build.h" ] && { FTINC="$d"; return 0; }
+    done
+    return 1
+}
+find_inc
+if [ -z "$FTINC" ]; then
+    BREW=$(command -v brew || ls /opt/homebrew/bin/brew /usr/local/bin/brew 2>/dev/null | head -1)
+    if [ -n "$BREW" ] && [ "${1:-}" != "--check" ]; then
+        echo "no header found; installing Homebrew freetype (undo: brew uninstall freetype)"
+        "$BREW" install freetype && find_inc
+    fi
+fi
+[ -n "$FTINC" ] && echo "$FTINC" || { echo "STOP: no ft2build.h. Install Homebrew (https://brew.sh) then: brew install freetype"; exit 1; }
+
+[ "${1:-}" = "--check" ] && { echo "== check only: nothing changed"; exit 0; }
+have_ft && grep -q SONAME_LIBFREETYPE "$CFG" && { echo "already enabled"; exit 0; }
+[ -n "$FTLIB" ] || { echo "STOP: no x86_64 libfreetype"; exit 1; }
+
+echo "== backups"
+for f in "$CFG" "$BUILD/Makefile" "$BUILD/config.status" "$INST"; do
+    [ -f "$f" ] && { [ -f "$f.pre-freetype.bak" ] || cp "$f" "$f.pre-freetype.bak"; echo "saved $(basename "$f")"; }
+done
+
+echo "== configure line recorded in config.log"
+LINE=$(grep -m1 '^  \$ ' "$BUILD/config.log" | sed 's/^  \$ //')
+[ -n "$LINE" ] || { echo "STOP: no configure line in $BUILD/config.log"; exit 1; }
+echo "$LINE" | cut -c1-300
+case "$LINE" in */configure*|./configure*) ;; *) echo "STOP: unexpected configure line"; exit 1;; esac
+
+echo "== re-run configure with FreeType (output in out/enable-freetype-configure.log)"
+cd "$BUILD" || exit 1
+export SDKROOT="${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path)}"
+FREETYPE_CFLAGS="-I$FTINC" FREETYPE_LIBS="-L$(dirname "$FTLIB") -lfreetype" \
+    eval "$LINE" FREETYPE_CFLAGS=\"-I$FTINC\" FREETYPE_LIBS=\"-L$(dirname "$FTLIB") -lfreetype\" \
+    > "$REPO/out/enable-freetype-configure.log" 2>&1 \
+    || { echo "STOP: configure failed"; tail -15 "$REPO/out/enable-freetype-configure.log"; exit 1; }
+
+echo "== config.h now"
+grep -E "HAVE_FT2BUILD_H|SONAME_LIBFREETYPE" "$CFG"
+have_ft || { echo "STOP: configure did not find FreeType; see out/enable-freetype-configure.log"; grep -i freetype "$REPO/out/enable-freetype-configure.log" | tail -8; exit 1; }
+grep -q SONAME_LIBFREETYPE "$CFG" || echo "WARN: no SONAME_LIBFREETYPE; Wine may not find the library at run time"
+
+echo "== rebuild win32u"
+if ! command -v x86_64-w64-mingw32-gcc >/dev/null; then
+    CC=$(find "$WORK" /opt/homebrew /usr/local /opt -maxdepth 6 \( -name x86_64-w64-mingw32-gcc -o -name x86_64-w64-mingw32-clang \) \( -type f -o -type l \) 2>/dev/null | head -1)
+    [ -n "$CC" ] && { mkdir -p "$REPO/out/cross-bin"; ln -sf "$CC" "$REPO/out/cross-bin/x86_64-w64-mingw32-gcc"; export PATH="$REPO/out/cross-bin:$(dirname "$CC"):$PATH"; }
+fi
+make -C "$BUILD" dlls/win32u/win32u.so > "$REPO/out/enable-freetype-make.log" 2>&1 \
+    || { echo "STOP: build failed"; grep -m5 -E "error|Error" "$REPO/out/enable-freetype-make.log"; exit 1; }
+cp "$BUILD/dlls/win32u/win32u.so" "$INST" && echo "installed $INST"
+
+echo "== is FreeType in the new win32u.so?"
+strings -a "$INST" | grep -m3 -i "libfreetype" || echo "(no libfreetype string: FreeType not compiled in)"
+echo "== done; test: bash tools/mac_font_probe.sh   (want GetDialogBaseUnits != 0 and families > 0)"
