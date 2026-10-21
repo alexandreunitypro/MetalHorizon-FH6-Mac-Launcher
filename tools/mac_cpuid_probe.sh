@@ -12,7 +12,7 @@ echo "macOS: $(sw_vers -productVersion)   puce: $(sysctl -n machdep.cpu.brand_st
 echo "env ROSETTA_ADVERTISE_AVX dans ce Terminal: '${ROSETTA_ADVERTISE_AVX:-<vide>}'"
 "$ENGINE/bin/wineserver" -k 2>/dev/null
 echo "== 1. sans le reglage"
-env -u ROSETTA_ADVERTISE_AVX "$ENGINE/bin/wine" "$REPO/tools/cpuidprobe/cpuidprobe.exe" 2>&1 | grep -v "^[0-9a-f]*:"
+( unset ROSETTA_ADVERTISE_AVX; "$ENGINE/bin/wine" "$REPO/tools/cpuidprobe/cpuidprobe.exe" 2>&1 | grep -v "^[0-9a-f]*:" )   # not via env(1): SIP strips DYLD_* through it
 "$ENGINE/bin/wineserver" -k 2>/dev/null
 echo "== 2. avec ROSETTA_ADVERTISE_AVX=1"
 ROSETTA_ADVERTISE_AVX=1 "$ENGINE/bin/wine" "$REPO/tools/cpuidprobe/cpuidprobe.exe" 2>&1 | grep -v "^[0-9a-f]*:"
