@@ -9,7 +9,7 @@ echo "== fixes"
 bash tools/mac_fix_leaf_unwind.sh 2>&1 | grep -E "STOP|done|already|updated|using|error" | tail -8
 bash tools/mac_trace_null_call.sh 2>&1 | grep -E "STOP|done|already|error" | tail -5
 echo "== game (max ${1:-150}s)"
-FH6_DEBUG="${FH6_DEBUG:-+timestamp,+loaddll,warn+process,warn+seh,+seh,+unwind,+win,err+all}" bash tools/mac_launch_fh6.sh "${1:-150}" 2>&1 | sed -n '/== summary/,/-- last 25/p' | head -16
+FH6_DEBUG="${FH6_DEBUG:-+timestamp,+loaddll,warn+process,warn+seh,+seh,+unwind,+win,+dialog,err+all}" bash tools/mac_launch_fh6.sh "${1:-150}" 2>&1 | sed -n '/== summary/,/-- last 25/p' | head -16
 L=out/fh6-after.log
 echo "== crash"
 grep -n -m8 "Unhandled\|start_debugger\|personality routine\|unwinding as leaf\|terminating itself\|exe:4" "$L" | cut -c1-200
@@ -17,6 +17,11 @@ n=$(grep -n -m1 "Unhandled" "$L" | cut -d: -f1)
 [ -n "$n" ] && sed -n "$((n>25?n-25:1)),${n}p" "$L" | grep -v "FHTRACE\|ILLEGAL_INSTRUCTION\|c000001d\|call_vectored\|segv_handler\|dispatch_exception r\|sigsys" | cut -c1-200
 echo "== windows created by the game (class, name, size)"
 grep "NtUserCreateWindowEx" "$L" | sed -E 's/.*NtUserCreateWindowEx //' | cut -c1-200 | awk '!seen[$0]++' | head -25
+echo "== fonts (a message box drawn as a thin pill usually means no usable font)"
+P=/Users/alexandre/Documents/Codex/2026-10-19/goal-reprend-son-travail-on-invente/work/audit/gamefarm-audit/.blackwell-wine
+E=/Users/alexandre/Documents/Codex/2026-10-19/goal-reprend-son-travail-on-invente/work/crossover-source/out-x64/engine
+echo "prefix Fonts: $(ls "$P/drive_c/windows/Fonts" 2>/dev/null | wc -l | tr -d ' ') files; engine fonts: $(ls "$E/share/wine/fonts" 2>/dev/null | wc -l | tr -d ' ') files"
+grep -m5 -i "font" "$L" | grep -v ":seh:" | cut -c1-160
 echo "== d3d12 loaded"
 grep -i "Loaded.*\(d3d12\|apd12\|dxgi\)" "$L" | sed 's/.*Loaded L"//; s/" at .*//' | sed 's#.*\\##' | head -6
 echo "== PE files naming Win32DispatchInit"
