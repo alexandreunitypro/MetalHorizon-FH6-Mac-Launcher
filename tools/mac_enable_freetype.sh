@@ -120,6 +120,8 @@ grep -E "^FREETYPE_CFLAGS" "$BUILD/Makefile"
 touch "$SRC/dlls/win32u/freetype.c"     # force a rebuild even if dependency tracking misses config.h
 
 echo "== rebuild win32u"
+export SDKROOT="${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path)}"   # math.h and friends live in the SDK
+echo "SDKROOT=$SDKROOT"
 if ! command -v x86_64-w64-mingw32-gcc >/dev/null; then
     CC=$(find "$WORK" /opt/homebrew /usr/local /opt -maxdepth 6 \( -name x86_64-w64-mingw32-gcc -o -name x86_64-w64-mingw32-clang \) \( -type f -o -type l \) 2>/dev/null | head -1)
     [ -n "$CC" ] && { mkdir -p "$REPO/out/cross-bin"; ln -sf "$CC" "$REPO/out/cross-bin/x86_64-w64-mingw32-gcc"; export PATH="$REPO/out/cross-bin:$(dirname "$CC"):$PATH"; }
