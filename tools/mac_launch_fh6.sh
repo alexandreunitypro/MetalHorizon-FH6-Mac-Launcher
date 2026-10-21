@@ -18,6 +18,11 @@ export CX_GRAPHICS_BACKEND=d3dmetal
 export CX_APPLEGPTK_LIBD3DSHARED_PATH="$GPTK/libd3dshared.dylib"
 export WINEPREFIX="$PREFIX"
 export D3DM_MTL4=1
+# Opt-in speed experiments (community-documented, NOT yet measured on FH6; change one at a time and compare the in-game counter):
+#   FH6_AVX=1     Rosetta announces AVX/AVX2/FMA/BMI2 to the game (off by default: tools/mac_cpuid_probe.sh showed AVX: no without it)
+#   FH6_METALFX=1 D3DMetal sends the game's DLSS upscaling requests to MetalFX (only useful if the game offers DLSS)
+[ -n "${FH6_AVX:-}" ] && export ROSETTA_ADVERTISE_AVX=1 && echo "experiment: ROSETTA_ADVERTISE_AVX=1"
+[ -n "${FH6_METALFX:-}" ] && export D3DM_ENABLE_METALFX=1 && echo "experiment: D3DM_ENABLE_METALFX=1"
 # GPU reported to the game. D3DMetal is AMD by default; FH6 then takes an AMD-only path and crashes
 # (FHE21). Highball's recipe reports an NVIDIA RTX 4070 (and so unlocks Reflex/DLSS); an Intel Arc
 # A750 also works. FH6_GPU=nvidia (default) | amd | intel.
