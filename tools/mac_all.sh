@@ -7,6 +7,7 @@ R="$REPO/out/report.txt"; mkdir -p out
 {
 echo "== fixes"
 bash tools/mac_setup_tsshim.sh 2>&1 | grep -E "STOP|done|marked|export name|shim ready|using" | tail -6
+bash tools/mac_apply_forza_patches.sh 2>&1 | grep -E "STOP|done|version|using|failed|not in" | tail -8
 bash tools/mac_move_short.sh 2>&1 | tail -2
 bash tools/mac_fix_leaf_unwind.sh 2>&1 | grep -E "STOP|done|already|updated|using|error" | tail -8
 bash tools/mac_fix_fonts.sh 2>&1 | tail -1
