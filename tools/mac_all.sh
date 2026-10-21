@@ -6,6 +6,7 @@ cd "$REPO" || exit 1
 R="$REPO/out/report.txt"; mkdir -p out
 {
 echo "== fixes"
+bash tools/mac_move_short.sh 2>&1 | tail -2
 bash tools/mac_fix_leaf_unwind.sh 2>&1 | grep -E "STOP|done|already|updated|using|error" | tail -8
 bash tools/mac_fix_fonts.sh 2>&1 | tail -1
 bash tools/mac_trace_msgbox.sh 2>&1 | grep -E "STOP|done|already|error" | tail -3

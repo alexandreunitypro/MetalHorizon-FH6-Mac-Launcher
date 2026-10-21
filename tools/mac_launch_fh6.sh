@@ -44,15 +44,13 @@ if [ -n "${FH6_CX_GPTK:-}" ]; then
 fi
 
 # FH6 refuses to run from a long folder ("Installation path is too long", message box seen on the Mac).
-# Give it a short path through a symlink, ~/FH6 -> the game folder (nothing is moved; rm ~/FH6 undoes it).
+# The game folder is renamed to ~/FH6 by tools/mac_move_short.sh (old path kept as a symlink).
 # FH6_LONG_PATH=1 keeps the old long path.
 if [ -z "${FH6_LONG_PATH:-}" ]; then
-    SHORT="$HOME/FH6"
-    if [ -L "$SHORT" ] && [ "$(readlink "$SHORT")" != "$SOURCE" ]; then echo "STOP: $SHORT points elsewhere"; exit 1; fi
-    [ -e "$SHORT" ] && [ ! -L "$SHORT" ] && { echo "STOP: $SHORT exists and is not a symlink"; exit 1; }
-    [ -L "$SHORT" ] || ln -s "$SOURCE" "$SHORT"
-    SOURCE="$SHORT"; echo "game path: $SOURCE (symlink)"
-    grep -n "canonicalize" "$ROOT/work/xodus/crates/xodus-cli/src/commands/run.rs" | head -3 | sed 's/^/xodus canonicalize: /'
+    # xodus resolves symlinks, so the folder itself must have the short name: tools/mac_move_short.sh
+    if [ -d "$HOME/FH6" ] && [ ! -L "$HOME/FH6" ]; then SOURCE="$HOME/FH6"; else
+        echo "STOP: run tools/mac_move_short.sh first (game folder must be ~/FH6)"; exit 1; fi
+    echo "game path: $SOURCE"
 fi
 echo "== checks"
 python3 "$REPO/tools/check_runtime.py" "$ENGINE" | grep -A0 "F_GETPATH\|0009\|0013"
