@@ -6,7 +6,19 @@ ENGINE="${ENGINE:-/Users/alexandre/Documents/Codex/2026-10-19/goal-reprend-son-t
 CX="/Applications/CrossOver.app/Contents/SharedSupport/CrossOver"
 D="$ENGINE/lib64/apple_gptk/wine/x86_64-unix/d3d12.so"
 echo "== section holding 0x229f0"
-otool -l "$D" | awk '/sectname/{s=$2} /segname/{g=$2} /^ *addr/{a=strtonum($2)} /^ *size/{z=strtonum($2); if (a<=0x229f0 && 0x229f0<a+z) print g, s, $0}'
+otool -l "$D" | python3 -c '
+import sys
+s=g=None; a=None
+for l in sys.stdin:
+    w=l.split()
+    if not w: continue
+    if w[0]=="sectname": s=w[1]
+    elif w[0]=="segname": g=w[1]
+    elif w[0]=="addr": a=int(w[1],16)
+    elif w[0]=="size" and a is not None:
+        z=int(w[1],16)
+        if a<=0x229f0<a+z: print(g,s,hex(a),hex(z))
+'
 echo "== binding of 0x229f0"
 (dyld_info -fixups "$D" 2>/dev/null || xcrun dyldinfo -bind -lazy_bind -weak_bind "$D" 2>/dev/null) | grep -i "229f0" | head -3
 echo "== imports (weak = may be NULL)"
