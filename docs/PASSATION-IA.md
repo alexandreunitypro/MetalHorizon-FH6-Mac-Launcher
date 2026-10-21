@@ -148,6 +148,12 @@ forzahorizon6.exe (déchiffré par xodus)
 
 ## 4. Lancer, options, lire un rapport
 
+### 4.0 Jouer au quotidien (sans journal)
+
+`bash ~/FORZA-LAUNCHER-FOR-MAC-BLACKWELL-PROJECT/tools/jouer.sh` : `FH6_QUICK=1` dans `mac_launch_fh6.sh` (pas de traces, pas de journal, pas de vérifications,
+service Xbox démarré, `FH6_CX_GPTK=1 FH6_D3DM4=1` par défaut, ne tue que son propre wineserver). Fermer **par le menu du jeu** puis attendre ~30 s. Un plantage ne laisse
+aucun journal dans ce mode : pour diagnostiquer, utiliser `mac_all.sh` / `mac_launch_fh6.sh` avec `FH6_DEBUG="err+all,+loaddll"`, puis `tools/mac_crash_report.sh`.
+
 ### 4.1 La commande de référence
 
 ```sh
@@ -644,6 +650,24 @@ Autres retours arrière : `tools/mac_move_short.sh --undo`, `tools/mac_fix_fonts
    ça progresse.
 6. **Les « Skipping this font. »** (une douzaine) au chargement du préfixe : polices système que FreeType ne retient pas, sans gravité.
 7. **`winebth` : « failed to create driver » (`c00000e5`)** : bruit habituel, sans lien.
+
+8. **Plantage en enregistrant les réglages du jeu** (21 octobre 2026, soir, après être arrivé en monde ouvert). Écran en fond : « Modifications non
+   sauvegardées » (le jeu demande s'il enregistre les options changées). Puis, dans l'ordre : boîte Wine « Exception raised : Unhandled page fault on
+   **write** access to `0000000000000000` at address `00006FFFFFD459F2` » (adresse dans la zone des DLL de Wine, `0x6FFF…`, **pas** dans le code du jeu en
+   `0x1400…`), boîte du jeu « Forza Horizon 6 a rencontré une erreur… **FHE11** Plantage du jeu, Contexte 461691 \ baf465ae » (accents illisibles :
+   UTF-8 lu comme Windows-1252, cosmétique), puis **la boîte « Game Saves » revient** : c'est la conséquence (l'envoi final après un plantage est impossible,
+   Ferestre le dit), pas l'ancien défaut. **Réglage modifié juste avant : inconnu** (question posée, pas de réponse). Hypothèse non prouvée : changement
+   d'affichage / de résolution, donc un chemin de recréation de la swapchain dans D3DMetal ou le shim. **À faire** : relancer avec
+   `FH6_DEBUG="err+all,+loaddll"`, refaire la même manipulation, puis `bash tools/mac_crash_report.sh` (adresse → DLL + décalage ; fonction si
+   `llvm-addr2line` et la DLL non strippée du dossier de compilation sont là). Le run du plantage a été lancé sans journal : rien à lire. Ne pas
+   répondre « Yes » à « Game Saves » après un plantage (ne pas envoyer un état possiblement interrompu) : **Cancel**. Copie locale conseillée :
+   `cp -R …/SystemAppData ~/FH6-sauvegardes-DATE`.
+9. **Interface coupée à gauche** : « /OUS », « /lei », « aison » (première lettre manquante) en monde ouvert. Fenêtre qui dépasse de l'écran ou image
+   décalée ; patch Highball 0020 (winemac, retina HORZRES/VERTRES) installé. Non diagnostiqué.
+10. **Lecture de la performance** : le compteur du jeu affiche « 79 » (probablement les images/s) et « GPU : 0 % » (**faux** : le jeu ne lit pas le GPU
+   Apple). L'« Historique du processeur graphique » d'Activity Monitor (M5 Pro) montrait, pendant le jeu, des barres à ~75-100 % avec des creux : GPU **très
+   utilisé** (l'utilisateur avait compris « sous-utilisé » : corrigé). Une capture, à confirmer en roulant. Pour gagner des images : alléger le rendu
+   (résolution interne, mise à l'échelle, effets), mais **éviter de changer les réglages tant que le plantage ci-dessus n'est pas compris**.
 
 ---
 
