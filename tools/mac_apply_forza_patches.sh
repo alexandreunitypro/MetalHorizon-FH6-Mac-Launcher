@@ -61,16 +61,27 @@ if ! command -v x86_64-w64-mingw32-gcc >/dev/null; then
     export PATH="$REPO/out/cross-bin:$(dirname "$CC"):$PATH"; echo "using $CC"
 fi
 
-apply() {  # name  patchfile  required(0/1)  "builddir1 builddir2..."  "installfile1 installfile2..."
-    local name="$1" pf="$2" req="$3" dirs="$4" installs="$5" d out
+apply() {  # name patchfile required(0/1) "builddir..." "installfile..." "srcfile..."
+    local name="$1" pf="$2" req="$3" dirs="$4" installs="$5" files="$6" d f
     echo "== $name"
-    ( cd "$SRC" && patch -p1 --forward --fuzz=3 < "$pf" ) || echo "   (some hunks already applied or rejected)"
+    # a patch that leaves a .rej did not fully apply: back its files out and skip (never half-patched source)
+    rm -f "$SRC"/*.rej "$SRC"/dlls/*/*.rej "$SRC"/dlls/*/*/*.rej 2>/dev/null
+    if ! ( cd "$SRC" && patch -p1 --forward --fuzz=3 < "$pf" ); then
+        echo "   patch did not apply cleanly"
+    fi
+    if ls "$SRC"/dlls/*/*.rej "$SRC"/dlls/*/*/*.rej >/dev/null 2>&1; then
+        echo "   REJECTED hunks -> restoring $name files and skipping"
+        for f in $files; do [ -f "$SRC/$f.pre-forza.bak" ] && cp "$SRC/$f.pre-forza.bak" "$SRC/$f"; done
+        rm -f "$SRC"/dlls/*/*.rej "$SRC"/dlls/*/*/*.rej 2>/dev/null
+        [ "$req" = 1 ] && { echo "   STOP: $name is required"; exit 1; }
+        return 1
+    fi
     for d in $dirs; do
         if ! make -C "$BUILD" "dlls/$d" >/dev/null 2>"$REPO/out/build-$name.err"; then
             echo "   BUILD FAILED for dlls/$d"; tail -3 "$REPO/out/build-$name.err"
-            if [ "$req" = 1 ]; then echo "   STOP: $name is required"; exit 1; fi
-            echo "   -> restoring and skipping $name"
-            for f in "${SRCS[@]}"; do [ -f "$SRC/$f.pre-forza.bak" ] && cp "$SRC/$f.pre-forza.bak" "$SRC/$f"; done
+            [ "$req" = 1 ] && { echo "   STOP: $name is required"; exit 1; }
+            echo "   -> restoring $name files and skipping"
+            for f in $files; do [ -f "$SRC/$f.pre-forza.bak" ] && cp "$SRC/$f.pre-forza.bak" "$SRC/$f"; done
             return 1
         fi
     done
@@ -84,14 +95,17 @@ apply() {  # name  patchfile  required(0/1)  "builddir1 builddir2..."  "installf
     done
 }
 
-apply 0017 "$REPO/tools/forza-patches/0017-"*.patch 1 "kernelbase" "lib/wine/x86_64-windows/kernelbase.dll"
-apply 0018 "$REPO/tools/forza-patches/0018-"*.patch 1 "ntdll" "lib/wine/x86_64-unix/ntdll.so"
-apply 0019 "$REPO/tools/forza-patches/0019-"*.patch 1 "advapi32" "lib/wine/x86_64-windows/advapi32.dll"
-apply 0020 "$REPO/tools/forza-patches/0020-"*.patch 0 "winemac.drv" "lib/wine/x86_64-unix/winemac.so"
-apply 0022 "$REPO/tools/forza-patches/0022-"*.patch 0 "mmdevapi" "lib/wine/x86_64-windows/mmdevapi.dll"
-apply 0023 "$REPO/tools/forza-patches/0023-"*.patch 0 "winecoreaudio.drv" "lib/wine/x86_64-unix/winecoreaudio.so"
-apply 0024 "$REPO/tools/forza-patches/0024-"*.patch 0 "kernelbase kernel32" "lib/wine/x86_64-windows/kernelbase.dll lib/wine/x86_64-windows/kernel32.dll"
-apply 0025 "$REPO/tools/forza-patches/0025-"*.patch 0 "ntdll" "lib/wine/x86_64-windows/ntdll.dll"
+apply 0017 "$REPO/tools/forza-patches/0017-"*.patch 1 "kernelbase" "lib/wine/x86_64-windows/kernelbase.dll" "dlls/kernelbase/kernelbase.spec dlls/kernelbase/main.c"
+apply 0018 "$REPO/tools/forza-patches/0018-"*.patch 1 "ntdll" "lib/wine/x86_64-unix/ntdll.so" "dlls/ntdll/unix/process.c"
+apply 0019 "$REPO/tools/forza-patches/0019-"*.patch 1 "advapi32" "lib/wine/x86_64-windows/advapi32.dll" "dlls/advapi32/cred.c"
+apply 0020 "$REPO/tools/forza-patches/0020-"*.patch 0 "winemac.drv" "lib/wine/x86_64-unix/winemac.so" "dlls/winemac.drv/gdi.c"
+apply 0022 "$REPO/tools/forza-patches/0022-"*.patch 0 "mmdevapi" "lib/wine/x86_64-windows/mmdevapi.dll" "dlls/mmdevapi/spatialaudio.c"
+apply 0023 "$REPO/tools/forza-patches/0023-"*.patch 0 "winecoreaudio.drv" "lib/wine/x86_64-unix/winecoreaudio.so" "dlls/winecoreaudio.drv/coreaudio.c"
+apply 0024 "$REPO/tools/forza-patches/0024-"*.patch 0 "kernelbase kernel32" "lib/wine/x86_64-windows/kernelbase.dll lib/wine/x86_64-windows/kernel32.dll" "dlls/kernelbase/kernelbase.spec dlls/kernelbase/version.c dlls/kernel32/kernel32.spec loader/wine.inf.in"
+# 0024 version.c rejects on trees other than CrossOver 26.3; mac_replace_apppackages.py ports it by
+# function name when present (added once the user's version.c is known).
+[ -f "$REPO/tools/mac_replace_apppackages.py" ] && grep -q "GetPackagesByPackageFamily" "$SRC/dlls/kernelbase/version.c" &&     python3 "$REPO/tools/mac_replace_apppackages.py" "$SRC/dlls/kernelbase/version.c" "$SRC/dlls/kernelbase/kernelbase.spec" "$SRC/dlls/kernel32/kernel32.spec" &&     make -C "$BUILD" dlls/kernelbase dlls/kernel32 >/dev/null 2>&1 &&     cp "$BUILD/dlls/kernelbase/x86_64-windows/kernelbase.dll" "$ENGINE/lib/wine/x86_64-windows/kernelbase.dll" &&     cp "$BUILD/dlls/kernel32/x86_64-windows/kernel32.dll" "$ENGINE/lib/wine/x86_64-windows/kernel32.dll" && echo "   0024 ported and installed"
+apply 0025 "$REPO/tools/forza-patches/0025-"*.patch 0 "ntdll" "lib/wine/x86_64-windows/ntdll.dll" "dlls/ntdll/threadpool.c"
 
 echo "== verify core patches are in the source"
 grep -q "stdcall GetIntegratedDisplaySize" "$SRC/dlls/kernelbase/kernelbase.spec" && echo "0017 ok" || echo "0017 MISSING"
