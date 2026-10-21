@@ -16,7 +16,8 @@ exec > >(tee "$LOG") 2>&1
 
 if [ "${1:-}" = "--undo" ]; then
     [ -f "$BACKUP" ] && cp "$BACKUP" "$INSTALLED" && echo "ntdll.so restored"
-    (cd "$SRC" && patch -p1 -R --forward < "$PATCH") && echo "source restored"
+    L="$SRC/dlls/ntdll/unix/loader.c"
+    [ -f "$L.pre-fh6-reopen.bak" ] && cp "$L.pre-fh6-reopen.bak" "$L" && echo "source restored"
     exit 0
 fi
 
@@ -39,12 +40,13 @@ echo "== 2. backup"
 [ -f "$BACKUP" ] || cp "$INSTALLED" "$BACKUP"
 ls -la "$INSTALLED" "$BACKUP" || exit 1
 
-echo "== 3. patch (dry run, then real)"
-if grep -q "reopen_mapped_fd" "$SRC/dlls/ntdll/unix/loader.c"; then
+echo "== 3. patch (replace mapped_fd_to_handle in loader.c)"
+L="$SRC/dlls/ntdll/unix/loader.c"
+if grep -q "reopen_mapped_fd" "$L"; then
     echo "already applied"
 else
-    (cd "$SRC" && patch -p1 --dry-run < "$PATCH") || { echo "STOP: patch does not apply"; exit 1; }
-    (cd "$SRC" && patch -p1 < "$PATCH") || exit 1
+    [ -f "$L.pre-fh6-reopen.bak" ] || cp "$L" "$L.pre-fh6-reopen.bak"
+    python3 "$REPO/tools/mac_replace_mapped_fd.py" "$L" || { echo "STOP: could not edit loader.c"; exit 1; }
 fi
 
 echo "== 4. build ntdll.so"
