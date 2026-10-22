@@ -673,6 +673,12 @@ Autres retours arrière : `tools/mac_move_short.sh --undo`, `tools/mac_fix_fonts
    utilisé** (l'utilisateur avait compris « sous-utilisé » : corrigé). Une capture, à confirmer en roulant. Pour gagner des images : alléger le rendu
    (résolution interne, mise à l'échelle, effets), mais **éviter de changer les réglages tant que le plantage ci-dessus n'est pas compris**.
 
+**Décision de l'utilisateur (22 octobre 2026) : le multijoueur est mis de côté** (le mode en ligne « ne fonctionne pas de base » ; entrer dans le salon fait planter le jeu ; Ferestre le donne
+« non vérifié » pour FH6). Ne pas y revenir sans demande. **Priorité : fluidité et retard des commandes en solo.** Ordre prévu : (1) test iCloud (`bird`/`cloudd`/`fileprovider` en CPU ;
+le jeu de 159 Go et `.xodus-streaming.msixvc` sont sur le Bureau, donc dans iCloud) ; (2) lire le HUD Metal (actif par défaut) ; (3) `tools/mac_metal_trace.sh` (Xcode installé et sélectionné) ;
+(4) sortir le jeu du Bureau vers `~/Games` en re-pointant les 55 liens de `~/FH6` (+ le lien caché `.xodus-streaming.msixvc`), avec retour en arrière. **Ne jamais déplacer ni supprimer** le dossier
+`~/Desktop/FORZA HORIZON 6` ni `~/Desktop/.xodus-streaming.msixvc` avant ce re-pointage. AVX (`FH6_AVX`) : plantage, abandonné. MetalFX : refusé.
+
 ---
 
 ## 11. Plan pour la suite (dans l'ordre)
