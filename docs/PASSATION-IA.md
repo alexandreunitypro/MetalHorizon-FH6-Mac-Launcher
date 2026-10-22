@@ -679,6 +679,13 @@ le jeu de 159 Go et `.xodus-streaming.msixvc` sont sur le Bureau, donc dans iClo
 (4) sortir le jeu du Bureau vers `~/Games` en re-pointant les 55 liens de `~/FH6` (+ le lien caché `.xodus-streaming.msixvc`), avec retour en arrière. **Ne jamais déplacer ni supprimer** le dossier
 `~/Desktop/FORZA HORIZON 6` ni `~/Desktop/.xodus-streaming.msixvc` avant ce re-pointage. AVX (`FH6_AVX`) : plantage, abandonné. MetalFX : refusé.
 
+**Mesures du 22 octobre 2026 (trace Metal System Trace de 25 s, `tools/mac_trace_stats.sh`)** : 911 images affichées, 35,8 images/s ; médiane **25,0 ms** (71,5 % des images à
+3 rafraîchissements d'un écran 120 Hz) ; p99 141,7 ms, **max 299,9 ms** ; **6 gels de 175 à 300 ms en 25 s** (à 5,6 / 10,6 / 15,5 / 18,2 / 20,6 / 23,1 s) : ce sont les saccades. Compilation
+de shaders Metal : **16,5 ms au total** (65 événements, plus long 2,7 ms), donc **pas la cause** (limite : la table ne voit que le compilateur Metal). HUD (D3D12 / Metal 4, 3456x2234, `Composited`
+en rouge) : 14,55 FPS, GPU 14,28 ms contre 68,7 ms d'intervalle, 7168 draws, `App` 27,9 Go ; RAM 48 Go, 41 % libre, swap 2,1 Go : mémoire écartée. Le plafond d'images n'est pas le remède
+principal. **Piste en cours** : savoir ce que fait le jeu pendant un gel (`tools/mac_sample_hitch.sh`, `sample` macOS, sans Xcode). Hypothèses non prouvées : chargement disque (jeu sur le Bureau, iCloud),
+traduction Rosetta de code exécuté pour la première fois, attente de synchronisation.
+
 ---
 
 ## 11. Plan pour la suite (dans l'ordre)
