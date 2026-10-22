@@ -19,7 +19,7 @@ export CX_APPLEGPTK_LIBD3DSHARED_PATH="$GPTK/libd3dshared.dylib"
 export WINEPREFIX="$PREFIX"
 export D3DM_MTL4=1
 # Opt-in speed experiment (community-documented, NOT yet measured on FH6; compare the in-game counter with and without):
-#   FH6_AVX=1     Rosetta announces AVX/AVX2/FMA/BMI2 to the game (off by default: tools/mac_cpuid_probe.sh showed AVX: no without it)
+#   FH6_AVX=1     CRASHES FH6 (user test, 2026-10-22): do not use. Rosetta announces AVX/AVX2/FMA/BMI2 to the game (off by default: tools/mac_cpuid_probe.sh showed AVX: no without it)
 [ -n "${FH6_AVX:-}" ] && export ROSETTA_ADVERTISE_AVX=1 && echo "experiment: ROSETTA_ADVERTISE_AVX=1"
 # FH6_HUD=1: Apple's Metal Performance HUD over the game (FPS, frame pacing, memory, thermal state; with D3DMetal also GPTK metrics).
 # Measuring aid only; it costs a little speed itself. Not yet checked to show up with FH6 under this Wine.
