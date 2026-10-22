@@ -3,10 +3,11 @@
 # recorded from the command line on the RUNNING game. Needs FULL Xcode (xctrace); the HUD works without it.
 #   1. start the game as usual (tools/jouer.sh) in one Terminal window
 #   2. in ANOTHER window, while it stutters:  bash tools/mac_metal_trace.sh [seconds, default 30]
+# If nothing happens: a macOS permission window may be hidden BEHIND the full-screen game (Cmd+Tab to find it).
 # Result: out/metal-HHMMSS.trace (double-click it: Instruments opens it). Changes nothing.
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-SECS="${1:-30}"
+SECS="${1:-15}"
 XCT="$(xcrun -f xctrace 2>/dev/null)"
 if [ -z "$XCT" ]; then
     echo "STOP: xctrace est absent. Il faut Xcode complet (App Store, gratuit, plusieurs Go), puis:  sudo xcode-select -s /Applications/Xcode.app"
@@ -20,7 +21,7 @@ PID=$(echo "$LINE" | awk '{print $1}')
 echo "processus choisi: $(echo "$LINE" | cut -c1-150)"
 mkdir -p "$REPO/out"; OUT="$REPO/out/metal-$(date +%H%M%S).trace"
 echo "== enregistrement de $SECS s (joue / roule pendant ce temps)"
-"$XCT" record --template "Metal System Trace" --attach "$PID" --time-limit "${SECS}s" --output "$OUT" 2>&1 | tail -8
+"$XCT" record --template "Metal System Trace" --attach "$PID" --time-limit "${SECS}s" --output "$OUT" 2>&1   # live output, no filter: a silent hang or a permission prompt must be visible
 if [ -d "$OUT" ] || [ -f "$OUT" ]; then
     "$XCT" export --input "$OUT" --toc > "$OUT.toc.xml" 2>&1
     echo "== contenu de la trace (tables):"; grep -o 'schema name="[^"]*"' "$OUT.toc.xml" | sort -u | head -30
