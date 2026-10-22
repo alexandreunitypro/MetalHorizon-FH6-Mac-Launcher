@@ -21,9 +21,13 @@ export D3DM_MTL4=1
 # Opt-in speed experiment (community-documented, NOT yet measured on FH6; compare the in-game counter with and without):
 #   FH6_AVX=1     CRASHES FH6 (user test, 2026-10-22): do not use. Rosetta announces AVX/AVX2/FMA/BMI2 to the game (off by default: tools/mac_cpuid_probe.sh showed AVX: no without it)
 [ -n "${FH6_AVX:-}" ] && export ROSETTA_ADVERTISE_AVX=1 && echo "experiment: ROSETTA_ADVERTISE_AVX=1"
-# FH6_HUD=1: Apple's Metal Performance HUD over the game (FPS, frame pacing, memory, thermal state; with D3DMetal also GPTK metrics).
-# Measuring aid only; it costs a little speed itself. Not yet checked to show up with FH6 under this Wine.
-[ -n "${FH6_HUD:-}" ] && export MTL_HUD_ENABLED=1 && echo "measuring aid: MTL_HUD_ENABLED=1"
+# Apple's Metal Performance HUD (FPS, frame pacing, memory, thermal state; with D3DMetal also GPTK metrics) is ON BY DEFAULT
+# (user request, 2026-10-22). It costs a little speed itself; FH6_HUD=0 turns it off. Not yet checked to show up with FH6 under this Wine.
+[ "${FH6_HUD:-1}" != "0" ] && export MTL_HUD_ENABLED=1 && echo "Metal HUD: on (MTL_HUD_ENABLED=1; FH6_HUD=0 to turn off)"
+# FH6_METAL_DEBUG=1: Metal API + shader validation (MTL_DEBUG_LAYER, MTL_SHADER_VALIDATION). HEAVY: crash hunting only, never for playing.
+[ -n "${FH6_METAL_DEBUG:-}" ] && export MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 && echo "Metal validation: on (slow)"
+# FH6_METAL_CAPTURE=1: lets Xcode / xctrace take GPU captures (MTL_CAPTURE_ENABLED must be set when the process starts).
+[ -n "${FH6_METAL_CAPTURE:-}" ] && export MTL_CAPTURE_ENABLED=1 && echo "Metal capture: enabled"
 # GPU reported to the game. D3DMetal is AMD by default; FH6 then takes an AMD-only path and crashes
 # (FHE21). Highball's recipe reports an NVIDIA RTX 4070 (and so unlocks Reflex/DLSS); an Intel Arc
 # A750 also works. FH6_GPU=nvidia (default) | amd | intel.
