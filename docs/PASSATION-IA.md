@@ -711,6 +711,16 @@ session UDP avec un serveur dédié Azure `:30029` (plage 30000-30050 du `networ
 Pièges : lancer le diagnostic **dans le Terminal de l'utilisateur** (le bac à sable de l'agent bloque le réseau local) ; le `c0000409` des runs tracés
 vient d'un blocage passager de 5 s (chien de garde du jeu), pas du réseau ; PlayFab Multiplayer appelle WinHTTP lui-même (invisible dans `hctrace`).
 
+**Son du moteur absent (24 octobre 2026).** Cause prouvée : le jeu envoie le moteur et les voix dans un flux float 7.1 (`0x63f`, mastering
+XAudio2) et 7.1.4 (`0x2d63f`, audio spatial) ; sur la sortie 2 canaux du Mac, Core Audio ne joue que avant gauche/droite. Les patches Highball
+0022/0023 (AUSpatialMixer) le corrigent et étaient **dans le source depuis le 21 octobre mais jamais compilés** : `mac_apply_forza_patches.sh`
+lance `make dlls/<dossier>` (cible toujours « à jour »), puis prend le marqueur du source pour une preuve d'installation (et son chemin
+`winecoreaudio.drv/x86_64-unix/` n'existe pas dans cet arbre). Les `.o` dataient du 20 octobre. Correctif : `tools/mac_fix_audio_surround.sh`
+(cibles explicites, sauvegardes `.pre-audio.bak`, `--undo`) + sonde `tools/audioprobe` (un bip par haut-parleur). Avant : aucune ligne
+`rendered by AUSpatialMixer` ; après : la ligne apparaît pour 8 et 12 canaux. **Vérifié en jeu (24 octobre 2026)** : le journal du jeu
+montre les deux flux (12 canaux `0x2d63f`, 8 canaux `0x63f`) rendus par AUSpatialMixer, et l'utilisateur entend le moteur. Même défaut de
+compilation possible pour les autres patches de ce script (0017–0020, 0024, 0025) : non vérifié.
+
 ---
 
 ## 11. Plan pour la suite (dans l'ordre)
