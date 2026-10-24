@@ -686,6 +686,31 @@ en rouge) : 14,55 FPS, GPU 14,28 ms contre 68,7 ms d'intervalle, 7168 draws, `Ap
 principal. **Piste en cours** : savoir ce que fait le jeu pendant un gel (`tools/mac_sample_hitch.sh`, `sample` macOS, sans Xcode). Hypothèses non prouvées : chargement disque (jeu sur le Bureau, iCloud),
 traduction Rosetta de code exécuté pour la première fois, attente de synchronisation.
 
+**Multijoueur repris à la demande de l'utilisateur (23 octobre 2026).** Symptôme réel (capture de l'utilisateur, pas un plantage) : « Fonctionnalité
+indisponible — Le serveur Forza Horizon 6 n'est pas disponible pour l'heure ». Cause prouvée : le serveur du jeu est
+`https://gameservices.fh6.forzamotorsport.net/Services/o.xtsw` (chaîne de l'exe déchiffré). Sa NSAL de titre
+(`https://title.mgt.xboxlive.com/titles/2079757188/endpoints`, **sans** `?type=1`, qui donne 414) dit `*.forzamotorsport.net` → relying party
+`http://xboxliveauth.forzamotorsport.net/`. `xodus-service` ne lisait que `titles/default`, se rabattait sur `http://xboxlive.com` et fabriquait des XSTS
+**utilisateur seul** (sans revendication de titre : la NSAL du titre leur répondait 403). Correctif `patches/xodus-cli/0002-…` : le jeu envoie déjà
+`TitleId` + `TitleClientId` (MSAAppId `000000004CE146F7`), le service fait maintenant le SISU du titre (`xodus::auth::do_sisu`), lit sa NSAL, et
+signe des XSTS appareil + titre + utilisateur avec la clé SISU (repli sur l'ancien jeton en cas d'échec). Vérifié hors jeu : NSAL du titre 200, profil
+Xbox signé 200, jeton Forza délivré. **Non vérifié en jeu au moment d'écrire.** Ancien binaire : `work/xodus/target/release/xodus-service.pre-title.bak`.
+Aussi installé (correction de fond, pas la cause) : `patches/wine/0002-winhttp-…` (connexion WebSocket exclusive, lecture bloquante qui attend),
+anciennes DLL en `winhttp.dll.pre-ws.bak`. Diagnostic : `tools/mac_multi_diag.sh`. Piège : la boucle `recv error 10035` vue avec `warn+winhttp`
+n'existe pas sans journal (wineserver à 4 % en jeu normal).
+
+**Matchmaking débloqué (24 octobre 2026).** Après les jetons de titre, la recherche Horizon Play tournait sans fin. Cause (journal `udpreq`) :
+le socket de jeu est un **AF_INET6 double pile** (`IPV6_V6ONLY=0`, `FIONBIO`, `SO_REUSEADDR`, bind `[::]:3074`, `SIO_UDP_CONNRESET/NETRESET`), puis
+`setsockopt(IPPROTO_IP, IP_DONTFRAGMENT=1)` et `IP_TTL=255`. Windows applique ces options IPv4 au trafic IPv4 du socket double pile ; macOS les
+refuse sur un socket IPv6 (WSAEINVAL 10022) → le jeu **ferme le socket** et réessaie 5250 puis 5002 → aucun socket UDP → aucun ping QoS → le ticket
+(`LspMatchmakingService` via le serveur Forza, pas PlayFab Match) n'aboutit jamais. Correctif `patches/wine/0006-ws2_32-dual-stack-ipv4-options.patch`
+(équivalent IPv6 puis succès). Vérifié en jeu : socket 3074 gardé, pings QoS vers les 15 régions avec réponses (nettop : 30 Ko/30 Ko sur 5002), puis
+session UDP avec un serveur dédié Azure `:30029` (plage 30000-30050 du `networkmanifest.xml`), centaines de Ko/s. Restant, non bloquant :
+`IPPROTO_IP 76 = IP_USER_MTU` refusé (10042). Aussi : `ws2_32` accepte `SIO_UDP_NETRESET` (0003), `xgameruntime` image de joueur, `nsiproxy`/`SendARP`
+(0004 ; macOS 27 cache la table ARP aux processus non-plateforme, Wine compris), canaux de diagnostic `httpreq`/`udpreq` (0005).
+Pièges : lancer le diagnostic **dans le Terminal de l'utilisateur** (le bac à sable de l'agent bloque le réseau local) ; le `c0000409` des runs tracés
+vient d'un blocage passager de 5 s (chien de garde du jeu), pas du réseau ; PlayFab Multiplayer appelle WinHTTP lui-même (invisible dans `hctrace`).
+
 ---
 
 ## 11. Plan pour la suite (dans l'ordre)
