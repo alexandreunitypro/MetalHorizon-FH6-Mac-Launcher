@@ -1,6 +1,6 @@
 # Sponsoring
 
-Blackwell is free and open source, and it stays that way. Sponsoring pays for the time and the hardware that
+MetalHorizon is free and open source, and it stays that way. Sponsoring pays for the time and the hardware that
 getting the Xbox edition of Forza Horizon 6 right on a Mac takes.
 
 ## The rules

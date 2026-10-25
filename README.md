@@ -1,4 +1,4 @@
-# Blackwell
+# MetalHorizon
 
 **Run your own Xbox / Microsoft Store copy of Forza Horizon 6 on an Apple Silicon Mac.**
 Wine + xodus + D3DMetal, open source, no DRM bypass.
@@ -127,9 +127,10 @@ code during online play.
    compatibility layer.
 2. Black foliage: a per-pipeline depth fix, chosen from measurements.
 3. Crashes: map loading, online sessions.
-4. Paths that work on any Mac, then one setup script, then a signed and notarized launcher app (sign-in,
-   download through xodus, setup).
-5. Other Xbox-edition games people ask for (Forza Horizon 5 and 4).
+4. A prebuilt engine with every patch, rebuilt from pinned sources by one script (no CrossOver files in it).
+5. The **MetalHorizon app**, signed and notarized: sign in with your Microsoft account, ownership check,
+   download from the official Xbox servers, automatic setup, then Play.
+6. Other Xbox-edition games people ask for (Forza Horizon 5 and 4).
 
 ## Support the project
 
