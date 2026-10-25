@@ -1,10 +1,6 @@
 import AppKit
 import SwiftUI
 
-private let crossoverRoot = "/Applications/CrossOver.app/Contents/SharedSupport/CrossOver"
-private let storeProductID = "9nr1r1xwlcnb"   // Forza Horizon 6, Xbox / Microsoft Store edition
-private let accent = Color(red: 0.36, green: 0.93, blue: 0.62)
-
 private func keychainEntryExists(account: String) -> Bool {
     let task = Process()
     task.executableURL = URL(fileURLWithPath: "/usr/bin/security")
@@ -20,58 +16,62 @@ private func keychainEntryExists(account: String) -> Bool {
     }
 }
 
-private func exists(_ path: String) -> Bool { FileManager.default.fileExists(atPath: path) }
+/// True when the Xbox session xodus saved is in the Keychain (names only, the secrets are never read).
+func xboxAccountSaved() -> Bool {
+    keychainEntryExists(account: "user-DA") && keychainEntryExists(account: "user-tokens")
+}
 
-@main
 struct MetalHorizonApp: App {
     init() {
-        // MH_SNAPSHOT=<file.png>: draw the window into an image and quit (checking the layout needs no screen access).
+        // MH_SNAPSHOT=<file.png>: draw the open window (with MH_SNAPSHOT_SHEET=1, the AI assistant sheet) into an image
+        // and quit, to check the layout. The app draws its own layers: no screen recording permission is needed.
         guard let path = ProcessInfo.processInfo.environment["MH_SNAPSHOT"] else { return }
-        let model = LauncherModel()   // created now, so the Keychain check is done when the image is drawn
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-            let renderer = ImageRenderer(content: LauncherView(model: model).frame(width: 760, height: 760))
-            renderer.scale = 2
-            if let image = renderer.nsImage, let tiff = image.tiffRepresentation,
-               let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
-                try? png.write(to: URL(fileURLWithPath: path))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+            let window = NSApp.windows.first { $0.isSheet && $0.isVisible } ?? NSApp.windows.first { $0.isVisible }
+            if let view = window?.contentView?.superview ?? window?.contentView, let layer = view.layer {
+                let scale = window?.backingScaleFactor ?? 2
+                let size = CGSize(width: view.bounds.width * scale, height: view.bounds.height * scale)
+                if let context = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8,
+                                           bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+                    context.scaleBy(x: scale, y: scale)
+                    layer.render(in: context)
+                    if let image = context.makeImage() {
+                        try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?
+                            .write(to: URL(fileURLWithPath: path))
+                    }
+                }
             }
             exit(0)
         }
     }
 
     var body: some Scene {
-        WindowGroup {
+        WindowGroup("MetalHorizon") {
             LauncherView()
-                .frame(minWidth: 760, minHeight: 760)
+                .frame(minWidth: 640, minHeight: 600)
         }
-        .windowStyle(.hiddenTitleBar)
     }
 }
 
 enum Activity { case idle, signIn, download, game }
 
-/// One row of the setup card: what was chosen and whether it is usable.
-struct Check {
-    var ok: Bool
-    var text: String
-}
-
 @MainActor
 final class LauncherModel: ObservableObject {
     @Published var gameDirectory = "" {
-        didSet { UserDefaults.standard.set(gameDirectory, forKey: "metalhorizon.gameDirectory") }
+        didSet { settingsStore().set(gameDirectory, forKey: SettingKey.gameDirectory) }
     }
     @Published var engineDirectory = "" {
-        didSet { UserDefaults.standard.set(engineDirectory, forKey: "metalhorizon.engineDirectory") }
+        didSet { settingsStore().set(engineDirectory, forKey: SettingKey.engineDirectory) }
     }
     @Published var d3dmetalDirectory = "" {
-        didSet { UserDefaults.standard.set(d3dmetalDirectory, forKey: "metalhorizon.d3dmetalDirectory") }
+        didSet { settingsStore().set(d3dmetalDirectory, forKey: SettingKey.d3dmetalDirectory) }
     }
     @Published var metalHUD = true {
-        didSet { UserDefaults.standard.set(metalHUD, forKey: "metalhorizon.metalHUD") }
+        didSet { settingsStore().set(metalHUD, forKey: SettingKey.metalHUD) }
     }
     @Published var activity = Activity.idle
-    @Published var status = "Ready"
+    @Published var status = "Ready."
     @Published var output = ""
     @Published var accountSaved = false
 
@@ -86,25 +86,13 @@ final class LauncherModel: ObservableObject {
         FileManager.default.temporaryDirectory
             .appendingPathComponent("metalhorizon-xodus-login-\(ProcessInfo.processInfo.processIdentifier).status")
     }
-    private var logDirectory: URL {
-        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/MetalHorizon")
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
-    }
 
     init() {
-        let defaults = UserDefaults.standard
-        // Settings of the Blackwell Launcher prototype, picked up once.
-        let previous = UserDefaults(suiteName: "com.blackwell.launcher")
-        gameDirectory = defaults.string(forKey: "metalhorizon.gameDirectory")
-            ?? previous?.string(forKey: "blackwell.installDirectory") ?? ""
-        if let engine = defaults.string(forKey: "metalhorizon.engineDirectory") {
-            engineDirectory = engine
-        } else if let wine = previous?.string(forKey: "blackwell.winePath") {
-            engineDirectory = URL(fileURLWithPath: wine).deletingLastPathComponent().deletingLastPathComponent().path
-        }
-        d3dmetalDirectory = defaults.string(forKey: "metalhorizon.d3dmetalDirectory") ?? ""
-        metalHUD = defaults.object(forKey: "metalhorizon.metalHUD") as? Bool ?? true
+        let saved = Setup.load()
+        gameDirectory = saved.gameDirectory
+        engineDirectory = saved.engineDirectory
+        d3dmetalDirectory = saved.d3dmetalDirectory
+        metalHUD = saved.metalHUD
         loginObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didTerminateApplicationNotification,
             object: nil,
@@ -119,11 +107,11 @@ final class LauncherModel: ObservableObject {
                 self.readLoginStatus()
                 self.loginStatusTimer?.invalidate()
                 self.loginStatusTimer = nil
-                if self.status != "Xbox account connected"
-                    && self.status != "Microsoft sign-in returned a response Xbox could not accept"
-                    && self.status != "Xbox token exchange failed; the sign-in window has stopped"
-                    && self.status != "Microsoft sign-in was cancelled" {
-                    self.status = "Sign-in window closed before Xbox accepted the account"
+                if self.status != "Xbox account connected."
+                    && self.status != "Microsoft sign-in returned a response Xbox could not accept."
+                    && self.status != "Xbox token exchange failed; the sign-in window has stopped."
+                    && self.status != "Microsoft sign-in was cancelled." {
+                    self.status = "The sign-in window closed before Xbox accepted the account."
                 }
                 self.refreshSavedAccountStatus()
             }
@@ -133,49 +121,13 @@ final class LauncherModel: ObservableObject {
 
     // MARK: - What is set up
 
-    var gameCheck: Check {
-        guard !gameDirectory.isEmpty else { return Check(ok: false, text: "Choose a folder with a short path, such as ~/FH6") }
-        let resolved = URL(fileURLWithPath: gameDirectory).resolvingSymlinksInPath().path
-        if resolved != gameDirectory { return Check(ok: false, text: "This folder is a link; choose the real folder (\(resolved))") }
-        if exists(gameDirectory + "/forzahorizon6.exe") { return Check(ok: true, text: gameDirectory) }
-        return Check(ok: false, text: gameDirectory + " · not downloaded yet")
+    var setup: Setup {
+        Setup(gameDirectory: gameDirectory, engineDirectory: engineDirectory,
+              d3dmetalDirectory: d3dmetalDirectory, metalHUD: metalHUD)
     }
-
-    var engineCheck: Check {
-        guard !engineDirectory.isEmpty else { return Check(ok: false, text: "Choose the MetalHorizon Wine engine folder") }
-        guard exists(engineDirectory + "/bin/wine") else { return Check(ok: false, text: engineDirectory + " · no bin/wine here") }
-        if !exists(engineDirectory + "/renderers/d3dmetal-tsshim-hb/wine/x86_64-windows/d3d12.dll") {
-            return Check(ok: true, text: engineDirectory + " · no DirectX 12 shim: the game will report FH205/FH206")
-        }
-        return Check(ok: true, text: engineDirectory)
-    }
-
-    var d3dmetalVersion: String {
-        let plist = d3dmetalDirectory + "/D3DMetal.framework/Versions/A/Resources/Info.plist"
-        return (NSDictionary(contentsOfFile: plist)?["CFBundleShortVersionString"] as? String) ?? ""
-    }
-
-    var d3dmetalCheck: Check {
-        guard !d3dmetalDirectory.isEmpty else { return Check(ok: false, text: "Choose Apple's Game Porting Toolkit 4") }
-        guard exists(d3dmetalDirectory + "/libd3dshared.dylib") else {
-            return Check(ok: false, text: d3dmetalDirectory + " · no D3DMetal here")
-        }
-        let version = d3dmetalVersion
-        guard version.hasPrefix("4.") else { return Check(ok: false, text: "D3DMetal \(version.isEmpty ? "?" : version): version 4 is needed") }
-        return Check(ok: true, text: "D3DMetal \(version) · \(d3dmetalDirectory)")
-    }
-
-    var crossoverCheck: Check {
-        exists(crossoverRoot + "/lib64/apple_gptk/wine")
-            ? Check(ok: true, text: "CrossOver.app found")
-            : Check(ok: false, text: "Install CrossOver.app: its d3d12 bridge and libraries are still needed")
-    }
-
     var isBusy: Bool { activity != .idle }
     var canDownload: Bool { !isBusy && !gameDirectory.isEmpty }
-    var canPlay: Bool {
-        !isBusy && gameCheck.ok && engineCheck.ok && d3dmetalCheck.ok && crossoverCheck.ok
-    }
+    var canPlay: Bool { !isBusy && setup.readyToPlay }
 
     // MARK: - Folders
 
@@ -199,37 +151,32 @@ final class LauncherModel: ObservableObject {
     }
 
     func chooseEngine() {
-        guard let url = pickFolder(title: "MetalHorizon Wine engine",
-                                   message: "The engine folder, the one that contains bin/wine (see engine/ in the repository).") else { return }
-        var path = url.path
-        if path.hasSuffix("/bin") { path = url.deletingLastPathComponent().path }
-        engineDirectory = path
+        if let url = pickFolder(title: "MetalHorizon Wine Engine",
+                                message: "The engine folder, the one that contains bin/wine (see engine/ in the repository).") {
+            engineDirectory = Setup.normalizeEngine(url.path)
+        }
     }
 
     func chooseD3DMetal() {
-        guard let url = pickFolder(title: "Apple's Game Porting Toolkit 4",
-                                   message: "The mounted toolkit (Evaluation environment for Windows games 4.x), or its redist/lib/external folder.") else { return }
-        let candidates = [url.path, url.path + "/redist/lib/external", url.path + "/lib/external", url.path + "/external"]
-        d3dmetalDirectory = candidates.first { exists($0 + "/libd3dshared.dylib") } ?? url.path
+        if let url = pickFolder(title: "Apple's Game Porting Toolkit 4",
+                                message: "The mounted toolkit (Evaluation environment for Windows games 4.x), or its redist/lib/external folder.") {
+            d3dmetalDirectory = Setup.normalizeD3DMetal(url.path)
+        }
     }
 
     // MARK: - Microsoft account
 
     private func refreshSavedAccountStatus() {
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let saved = keychainEntryExists(account: "user-DA") && keychainEntryExists(account: "user-tokens")
-            Task { @MainActor in
-                guard let self else { return }
-                self.accountSaved = saved
-                if saved, !self.isBusy, self.status == "Ready" { self.status = "Xbox account saved in Keychain" }
-            }
+            let saved = xboxAccountSaved()
+            Task { @MainActor in self?.accountSaved = saved }
         }
     }
 
     func connectMicrosoft() {
         guard !isBusy else { return }
         guard let loginApp = Bundle.main.resourceURL?.appendingPathComponent("Xodus Login.app") else {
-            status = "The sign-in helper is missing from this app"
+            status = "The sign-in helper is missing from this app."
             return
         }
         let configuration = NSWorkspace.OpenConfiguration()
@@ -255,7 +202,7 @@ final class LauncherModel: ObservableObject {
                     return
                 }
                 self.loginApplication = app
-                self.status = "Microsoft sign-in is open"
+                self.status = "Microsoft sign-in is open."
             }
         }
     }
@@ -264,15 +211,15 @@ final class LauncherModel: ObservableObject {
         guard let rawStatus = try? String(contentsOf: loginStatusFile, encoding: .utf8) else { return }
         switch rawStatus.trimmingCharacters(in: .whitespacesAndNewlines) {
         case "starting": status = "Preparing Xbox sign-in…"
-        case "waiting_for_microsoft": status = "Enter your Microsoft account in the sign-in window"
-        case "received_response": status = "Microsoft responded; checking Xbox account…"
-        case "exchange_pending": status = "Exchanging Microsoft response for Xbox access…"
-        case "exchange_failed": status = "Xbox token exchange failed; the sign-in window has stopped"
-        case "approval_required": status = "Microsoft requires an additional approval step"
-        case "account_accepted": status = "Xbox accepted the account; saving sign-in…"
-        case "complete": status = "Xbox account connected"
-        case "exchange_rejected": status = "Microsoft sign-in returned a response Xbox could not accept"
-        case "cancelled": status = "Microsoft sign-in was cancelled"
+        case "waiting_for_microsoft": status = "Enter your Microsoft account in the sign-in window."
+        case "received_response": status = "Microsoft responded; checking the Xbox account…"
+        case "exchange_pending": status = "Exchanging the Microsoft response for Xbox access…"
+        case "exchange_failed": status = "Xbox token exchange failed; the sign-in window has stopped."
+        case "approval_required": status = "Microsoft requires an additional approval step."
+        case "account_accepted": status = "Xbox accepted the account; saving the sign-in…"
+        case "complete": status = "Xbox account connected."
+        case "exchange_rejected": status = "Microsoft sign-in returned a response Xbox could not accept."
+        case "cancelled": status = "Microsoft sign-in was cancelled."
         default: break
         }
     }
@@ -283,39 +230,30 @@ final class LauncherModel: ObservableObject {
         guard canDownload, let cli = Bundle.main.resourceURL?.appendingPathComponent("xodus-cli") else { return }
         // xodus checks the licence on the signed-in account: only an owned game downloads.
         run(executable: cli, arguments: ["streaming", storeProductID, gameDirectory], environment: ["RUST_BACKTRACE": "1"],
-            activity: .download, statusText: "Downloading Forza Horizon 6 from Xbox servers…", logName: "download") { code in
-            code == 0 ? "Download finished" : "Download stopped (error \(code)) · see the activity log"
+            activity: .download, statusText: "Downloading Forza Horizon 6 from the Xbox servers…", logName: "download") { code in
+            code == 0 ? "Download finished." : "The download stopped (error \(code)). See the activity log."
         }
     }
 
     func play() {
         guard canPlay, let resources = Bundle.main.resourceURL else { return }
-        let environment = [
-            "MH_ENGINE": engineDirectory,
-            "MH_D3DMETAL": d3dmetalDirectory,
-            "MH_GAME": gameDirectory,
-            "MH_XODUS_CLI": resources.appendingPathComponent("xodus-cli").path,
-            "MH_XODUS_SERVICE": resources.appendingPathComponent("xodus-service").path,
-            "MH_HUD": metalHUD ? "1" : "0",
-            "MH_LOGS": logDirectory.path
-        ]
         run(executable: URL(fileURLWithPath: "/bin/bash"),
-            arguments: [resources.appendingPathComponent("metalhorizon-play.sh").path], environment: environment,
-            activity: .game, statusText: "Playing · quit from the game's menu, the cloud save uploads as it closes",
+            arguments: [resources.appendingPathComponent("metalhorizon-play.sh").path],
+            environment: playEnvironment(resources: resources),
+            activity: .game, statusText: "Playing. Quit from the game's menu; the cloud save uploads as it closes.",
             logName: "play") { code in
-            code == 0 ? "Game closed" : "The game stopped (error \(code)) · see the activity log"
+            code == 0 ? "Game closed." : "The game stopped (error \(code)). See the activity log."
         }
     }
 
     /// Stops a download or the sign-in; for the game, ends every Wine process of its prefix.
     func stop() {
         if activity == .game {
-            let prefix = exists(gameDirectory + "/.blackwell-wine") ? gameDirectory + "/.blackwell-wine" : gameDirectory + "/.metalhorizon-wine"
             let kill = Process()
             kill.executableURL = URL(fileURLWithPath: engineDirectory + "/bin/wineserver")
             kill.arguments = ["-k"]
             kill.environment = ProcessInfo.processInfo.environment.merging([
-                "WINEPREFIX": prefix,
+                "WINEPREFIX": setup.prefix,
                 "CX_ROOT": engineDirectory,
                 "DYLD_LIBRARY_PATH": engineDirectory + "/lib:" + crossoverRoot + "/lib64"
             ]) { _, new in new }
@@ -327,7 +265,7 @@ final class LauncherModel: ObservableObject {
         loginApplication?.terminate()
         loginApplication = nil
         if activity == .signIn { activity = .idle }
-        status = "Stopped"
+        status = "Stopped."
     }
 
     private func run(executable: URL, arguments: [String], environment: [String: String], activity newActivity: Activity,
@@ -337,7 +275,7 @@ final class LauncherModel: ObservableObject {
         let logFile = logDirectory.appendingPathComponent("\(logName)-\(stamp).log")
         guard FileManager.default.createFile(atPath: logFile.path, contents: nil),
               let logHandle = try? FileHandle(forWritingTo: logFile) else {
-            status = "Could not create the log in \(logDirectory.path)"
+            status = "Could not create the log in \(logDirectory.path)."
             return
         }
         let task = Process()
@@ -389,10 +327,39 @@ final class LauncherModel: ObservableObject {
     }
 
     func revealLogs() { NSWorkspace.shared.open(logDirectory) }
+
+    private func playEnvironment(resources: URL) -> [String: String] {
+        setup.playEnvironment(resources: resources)
+    }
+}
+
+extension Setup {
+    /// What metalhorizon-play.sh reads (the MCP server's show_play_environment passes the same).
+    func playEnvironment(resources: URL) -> [String: String] {
+        [
+            "MH_ENGINE": engineDirectory,
+            "MH_D3DMETAL": d3dmetalDirectory,
+            "MH_GAME": gameDirectory,
+            "MH_XODUS_CLI": resources.appendingPathComponent("xodus-cli").path,
+            "MH_XODUS_SERVICE": resources.appendingPathComponent("xodus-service").path,
+            "MH_HUD": metalHUD ? "1" : "0",
+            "MH_LOGS": logDirectory.path
+        ]
+    }
+}
+
+// MARK: - Window
+
+/// The status lights of macOS's own lists: green ready, yellow works with a caveat, red missing.
+private func statusLight(_ check: Check) -> some View {
+    let name = !check.ok ? NSImage.statusUnavailableName
+        : (check.fix == nil ? NSImage.statusAvailableName : NSImage.statusPartiallyAvailableName)
+    return Image(nsImage: NSImage(named: name) ?? NSImage())
 }
 
 struct LauncherView: View {
     @StateObject private var model: LauncherModel
+    @State private var showAssistant = ProcessInfo.processInfo.environment["MH_SNAPSHOT_SHEET"] != nil
     private let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
 
     @MainActor init(model: LauncherModel? = nil) {
@@ -400,208 +367,161 @@ struct LauncherView: View {
     }
 
     var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [Color(red: 0.035, green: 0.055, blue: 0.085), Color(red: 0.08, green: 0.12, blue: 0.18)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .ignoresSafeArea()
-
-            VStack(alignment: .leading, spacing: 20) {
-                header
-                accountCard
-                setupCard
-                actionRow
-                outputPanel
-                footer
-            }
-            .padding(30)
-        }
-        .preferredColorScheme(.dark)
-    }
-
-    private var header: some View {
-        HStack(alignment: .center, spacing: 16) {
-            Image(systemName: "steeringwheel")
-                .font(.system(size: 34, weight: .medium))
-                .foregroundStyle(accent)
-                .frame(width: 62, height: 62)
-                .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 18))
-            VStack(alignment: .leading, spacing: 4) {
-                Text("METALHORIZON · XBOX EDITION")
-                    .font(.system(size: 13, weight: .bold, design: .rounded))
-                    .tracking(3)
-                    .foregroundStyle(.white.opacity(0.56))
-                Text("Forza Horizon 6")
-                    .font(.system(size: 28, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white)
-            }
-            Spacer()
-            Label(model.status, systemImage: model.isBusy ? "hourglass" : "circle.fill")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(model.isBusy ? .yellow : accent)
-                .lineLimit(2)
-                .frame(maxWidth: 300, alignment: .trailing)
-        }
-    }
-
-    private var accountCard: some View {
-        HStack(spacing: 16) {
-            Image(systemName: model.accountSaved ? "person.crop.circle.badge.checkmark" : "person.crop.circle")
-                .font(.system(size: 26))
-                .foregroundStyle(model.accountSaved ? accent : .white.opacity(0.6))
-            VStack(alignment: .leading, spacing: 5) {
-                Text(model.accountSaved ? "Xbox account connected" : "Xbox account")
-                    .font(.headline)
-                    .foregroundStyle(.white)
-                Text("Sign in on Microsoft's own page. The Xbox session is kept in the macOS Keychain; MetalHorizon never sees your password.")
-                    .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.62))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 12)
-            Button(model.accountSaved ? "Sign in again" : "Sign in with Microsoft") { model.connectMicrosoft() }
-                .buttonStyle(AccentButtonStyle())
-                .disabled(model.isBusy)
-        }
-        .padding(20)
-        .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
-    }
-
-    private var setupCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Setup")
-                .font(.headline)
-                .foregroundStyle(.white)
-            pathRow(icon: "externaldrive", title: "Game folder", check: model.gameCheck,
-                    actionTitle: "Choose", action: model.chooseGameDirectory)
-            Divider().overlay(.white.opacity(0.1))
-            pathRow(icon: "gearshape.2", title: "Wine engine", check: model.engineCheck,
-                    actionTitle: "Choose", action: model.chooseEngine)
-            Divider().overlay(.white.opacity(0.1))
-            pathRow(icon: "cpu", title: "D3DMetal 4 (Apple)", check: model.d3dmetalCheck,
-                    actionTitle: "Choose", action: model.chooseD3DMetal)
-            Divider().overlay(.white.opacity(0.1))
-            pathRow(icon: "shippingbox", title: "CrossOver", check: model.crossoverCheck, actionTitle: nil, action: {})
-            Toggle("Metal performance HUD", isOn: $model.metalHUD)
-                .toggleStyle(.switch)
-                .font(.caption)
-                .foregroundStyle(.white.opacity(0.7))
-            Text("Prototype: the engine is the one built from engine/ in the repository; a downloadable engine comes next. D3DMetal is Apple's and is never shipped with MetalHorizon.")
-                .font(.caption)
-                .foregroundStyle(.white.opacity(0.5))
-                .fixedSize(horizontal: false, vertical: true)
+            GroupBox(label: Text("Xbox Account")) {
+                HStack(spacing: 8) {
+                    statusLight(Check(ok: model.accountSaved, text: ""))
+                    Text(model.accountSaved
+                         ? "Signed in. The session is kept in the macOS Keychain."
+                         : "Not signed in. You sign in on Microsoft's own page; MetalHorizon never sees your password.")
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button(model.accountSaved ? "Sign In Again…" : "Sign In with Microsoft…") { model.connectMicrosoft() }
+                        .disabled(model.isBusy)
+                }
+                .padding(6)
+            }
+
+            GroupBox(label: Text("Setup")) {
+                VStack(alignment: .leading, spacing: 8) {
+                    settingRow("Game folder:", model.setup.gameCheck, action: model.chooseGameDirectory)
+                    settingRow("Wine engine:", model.setup.engineCheck, action: model.chooseEngine)
+                    settingRow("D3DMetal 4:", model.setup.d3dmetalCheck, action: model.chooseD3DMetal)
+                    settingRow("CrossOver:", model.setup.crossoverCheck, action: nil)
+                    HStack {
+                        Spacer().frame(width: labelWidth + 8)
+                        Toggle("Show the Metal performance HUD in the game", isOn: $model.metalHUD)
+                            .toggleStyle(.checkbox)
+                    }
+                }
+                .padding(6)
+            }
+
+            HStack(spacing: 8) {
+                if model.isBusy { ProgressView().controlSize(.small) }
+                Text(model.status)
+                    .foregroundColor(.secondary)
+                    .lineLimit(2)
+                Spacer()
+                if model.isBusy {
+                    Button(model.activity == .game ? "Force Quit" : "Stop") { model.stop() }
+                        .help(model.activity == .game ? "Quit from the game's menu when you can: force-quitting skips the cloud save upload." : "")
+                }
+                Button("Download from Xbox") { model.download() }
+                    .disabled(!model.canDownload)
+                Button("Play") { model.play() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!model.canPlay)
+            }
+
+            GroupBox(label: Text("Activity")) {
+                ScrollView {
+                    Text(model.output.isEmpty
+                         ? "Sign in, choose the game folder and download the game. Then choose the engine and D3DMetal 4, and click Play."
+                         : model.output)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundColor(model.output.isEmpty ? .secondary : .primary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                        .padding(4)
+                }
+                .frame(minHeight: 110, maxHeight: .infinity)
+            }
+
+            HStack {
+                Button("Show Logs in Finder") { model.revealLogs() }
+                Button("AI Assistant…") { showAssistant = true }
+                Spacer()
+                Text("MetalHorizon \(version) · prototype · not affiliated with Microsoft or Apple")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
         }
         .padding(20)
-        .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
+        .sheet(isPresented: $showAssistant) { AssistantSheet() }
     }
 
-    private func pathRow(icon: String, title: String, check: Check, actionTitle: String?, action: @escaping () -> Void) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 17))
-                .foregroundStyle(.white.opacity(0.65))
-                .frame(width: 26)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(title).font(.subheadline.weight(.medium)).foregroundStyle(.white)
-                    Image(systemName: check.ok ? "checkmark.circle.fill" : "exclamationmark.circle")
-                        .font(.caption)
-                        .foregroundStyle(check.ok ? accent : .orange)
-                }
-                Text(check.text).font(.caption).foregroundStyle(.white.opacity(0.52)).lineLimit(1).truncationMode(.middle)
-            }
+    private let labelWidth: CGFloat = 92
+
+    private func settingRow(_ label: String, _ check: Check, action: (() -> Void)?) -> some View {
+        HStack(spacing: 8) {
+            Text(label)
+                .frame(width: labelWidth, alignment: .trailing)
+            statusLight(check)
+            Text(check.text)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .help(check.fix ?? check.text)
             Spacer(minLength: 8)
-            if let actionTitle {
-                Button(actionTitle, action: action)
-                    .buttonStyle(SubtleButtonStyle())
+            if let action {
+                Button("Choose…", action: action)
                     .disabled(model.isBusy)
             }
         }
     }
+}
 
-    private var actionRow: some View {
-        HStack(spacing: 12) {
-            Button { model.download() } label: {
-                Label("Download from Xbox", systemImage: "arrow.down.circle.fill")
-            }
-            .buttonStyle(AccentButtonStyle())
-            .disabled(!model.canDownload)
+/// How to plug an AI assistant into MetalHorizon's MCP server (the same binary, started with --mcp).
+struct AssistantSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    private let executable = Bundle.main.executablePath ?? "/Applications/MetalHorizon.app/Contents/MacOS/MetalHorizon"
 
-            Button { model.play() } label: {
-                Label("Play", systemImage: "play.fill")
+    private var claudeCode: String { "claude mcp add metalhorizon -- \"\(executable)\" --mcp" }
+    private var desktopConfig: String {
+        """
+        {
+          "mcpServers": {
+            "metalhorizon": {
+              "command": "\(executable)",
+              "args": ["--mcp"]
             }
-            .buttonStyle(AccentButtonStyle())
-            .disabled(!model.canPlay)
-
-            if model.isBusy {
-                Button(model.activity == .game ? "Force quit" : "Stop", systemImage: "stop.fill") { model.stop() }
-                    .buttonStyle(SubtleButtonStyle())
-                    .help(model.activity == .game ? "Quit from the game's menu when you can: force-quitting skips the cloud save upload." : "")
-            }
-            Spacer()
+          }
         }
+        """
     }
 
-    private var outputPanel: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Connect an AI Assistant")
+                .font(.headline)
+            Text("MetalHorizon includes an MCP server. An assistant such as Claude can then check your setup, read the logs (tokens and e-mail addresses removed), explain errors and change MetalHorizon's settings with you. It never sees your password and cannot start the game or a download.")
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Move MetalHorizon to the Applications folder first: the path below follows the app.")
+                .font(.callout)
+                .foregroundColor(.secondary)
+
+            GroupBox(label: Text("Claude Code (Terminal)")) {
+                snippet(claudeCode)
+            }
+            GroupBox(label: Text("Claude Desktop: Settings › Developer › Edit Config")) {
+                snippet(desktopConfig)
+            }
+            Text("Other MCP apps: run \"\(executable)\" with the argument --mcp (stdio).")
+                .font(.callout)
+                .foregroundColor(.secondary)
+                .textSelection(.enabled)
+
             HStack {
-                Text("Activity")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.82))
                 Spacer()
-                Button("Open logs") { model.revealLogs() }
-                    .buttonStyle(.plain)
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.52))
+                Button("OK") { dismiss() }
+                    .keyboardShortcut(.defaultAction)
             }
-            ScrollView {
-                Text(model.output.isEmpty ? "Sign in, choose the game folder and download the game. Then choose the engine and D3DMetal 4, and press Play." : model.output)
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.68))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .textSelection(.enabled)
+        }
+        .padding(20)
+        .frame(width: 560)
+    }
+
+    private func snippet(_ text: String) -> some View {
+        HStack(alignment: .top) {
+            Text(text)
+                .font(.system(size: 11, design: .monospaced))
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Copy") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
             }
-            .frame(maxHeight: .infinity)
         }
-        .padding(16)
-        .background(.black.opacity(0.2), in: RoundedRectangle(cornerRadius: 14))
-    }
-
-    private var footer: some View {
-        HStack {
-            Text("MetalHorizon \(version) · prototype · Apple silicon · not affiliated with Microsoft or Apple")
-            Spacer()
-            Text("No passwords stored")
-        }
-        .font(.caption2)
-        .foregroundStyle(.white.opacity(0.38))
-    }
-}
-
-struct AccentButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 13, weight: .semibold))
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .foregroundStyle(isEnabled ? Color(red: 0.035, green: 0.055, blue: 0.085) : .white.opacity(0.48))
-            .background(isEnabled ? accent.opacity(configuration.isPressed ? 0.75 : 1) : .white.opacity(0.08), in: RoundedRectangle(cornerRadius: 11))
-    }
-}
-
-struct SubtleButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 12, weight: .medium))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .foregroundStyle(.white.opacity(isEnabled ? 0.9 : 0.38))
-            .background(.white.opacity(isEnabled ? (configuration.isPressed ? 0.14 : 0.08) : 0.04), in: RoundedRectangle(cornerRadius: 9))
+        .padding(6)
     }
 }
