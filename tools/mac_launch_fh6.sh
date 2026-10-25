@@ -64,6 +64,15 @@ if [ -n "${FH6_CX_GPTK:-}" ]; then
         export WINEDLLPATH_PREPEND="$HBSHIM:$CX/lib64/apple_gptk/wine"
         export HB_D3D12_REAL="Z:$HBSHIM/x86_64-windows/apd12.dll"
         echo "Highball shim in front (shader-model/depth-resolve/append-offsets); real d3d12 = CrossOver"
+        # Shader fixes the shim hands D3DMetal in place of the game's (C:\highball\replace\fix, built by
+        # tools/mac_shader_fixes.sh): the skid-mark decal pixel shader without its outputs above SV_Target1, only in
+        # the dual-source pipelines that need it. HB_TSSHIM_REPLACE=none turns it off; fix,<folder> adds an experiment.
+        if [ -z "${HB_TSSHIM_REPLACE:-}" ] && [ -d "$PREFIX/drive_c/highball/replace/fix" ]; then export HB_TSSHIM_REPLACE=fix; fi
+        [ -n "${HB_TSSHIM_REPLACE:-}" ] && echo "shader replacements: $HB_TSSHIM_REPLACE"
+        # HB_TSSHIM_INSPECT=1: the shim's inspector (tools/tsshim/inspect.c) logs everything the game creates and where each
+        # draw's pixels go; HB_TSSHIM_INSPECT_WATCH=foliage follows those shaders from their first draw. Report afterwards:
+        # bash tools/mac_fh6_inspect.sh
+        [ -n "${HB_TSSHIM_INSPECT:-}" ] && echo "inspector: on (watch: ${HB_TSSHIM_INSPECT_WATCH:-none}); report: bash tools/mac_fh6_inspect.sh"
     else
         unset HB_D3D12_REAL
         export WINEDLLPATH_PREPEND="$CX/lib64/apple_gptk/wine"
@@ -101,6 +110,10 @@ strings "$ROOT/work/xodus/target/release/xodus-cli" | grep -c "xodus-image-" | s
 ls "$XODUS_RUNTIME_DIR" 2>/dev/null | head -5 || echo "note: $XODUS_RUNTIME_DIR is empty (xodus service not running?)"
 
 mkdir -p "$PREFIX/drive_c/highball/logs" 2>/dev/null   # HB_TSSHIM_DEBUG writes here
+# The shim's log is named after Wine's process id, the same every run: a debug run starts with the old ones moved to
+# logs/old, and out/fh6-run.stamp says when the run began and with which shim settings (tools/mac_shader_fixes.sh).
+if [ -n "${HB_TSSHIM_DEBUG:-}" ]; then mkdir -p "$PREFIX/drive_c/highball/logs/old"; mv "$PREFIX"/drive_c/highball/logs/tsshim-*.log "$PREFIX/drive_c/highball/logs/old/" 2>/dev/null; fi
+printf 'start=%s HB_TSSHIM_DEBUG=%s HB_TSSHIM_DUMP=%s HB_TSSHIM_REPLACE=%s HB_TSSHIM_INSPECT=%s\n' "$(date +%s)" "${HB_TSSHIM_DEBUG:-}" "${HB_TSSHIM_DUMP:-}" "${HB_TSSHIM_REPLACE:-}" "${HB_TSSHIM_INSPECT:-}" > "$REPO/out/fh6-run.stamp"
 # xodus-service holds the Microsoft account and answers the game's Xbox token requests on $XODUS_RUNTIME_DIR/xodus.sock.
 # `xodus-cli run` does not start it, and without it the game says "Cloud save synchronization failed".
 # FH6_NO_XODUS_SERVICE=1 skips it.

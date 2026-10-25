@@ -187,9 +187,13 @@ diagnostic), lance le jeu, fabrique un rapport (`out/report.txt`) et **le copie 
 | `FH6_NO_TSSHIM=1` | Ne pas utiliser l'ancien shim `renderers/d3dmetal-tsshim` de l'utilisateur |
 | `FH6_LONG_PATH=1` | Garde l'ancien chemin long (le jeu quitte alors sur « Installation path is too long ») |
 | `FH6_DEBUG=…` | Remplace `WINEDEBUG`. Défaut de `mac_all.sh` : `+timestamp,+loaddll,warn+process,warn+seh,+seh,+unwind,+win,+dialog,err+all` (**très lourd** : 18 à 93 millions de lignes, 15 000 000 de pièges `c000001d`). `-all` = aucune trace |
-| `HB_TSSHIM_DEBUG=1` | Le shim écrit un journal dans `~/FH6/.blackwell-wine/drive_c/highball/logs/tsshim-*.log` (le dossier est créé par le lanceur) |
+| `HB_TSSHIM_DEBUG=1` | Le shim écrit un journal dans `~/FH6/.blackwell-wine/drive_c/highball/logs/tsshim-*.log` (pipelines, formats de cibles ; `=2` ajoute chaque ressource, lent). Le lanceur range les anciens dans `logs/old` |
 | `HB_TSSHIM_DEPTHRESOLVE=1` | Laisse passer le `ResolveSubresource` multisample que le shim saute (inutile avec D3DMetal 4.0b3 ?) |
 | `HB_TSSHIM_APPEND_OFFSETS=0` | Désactive la correction des offsets `APPEND_ALIGNED_ELEMENT` |
+| `HB_TSSHIM_SHADINGRATE=0` | Désactive la correction des pixel shaders qui lisent `SV_ShadingRate` (§10, « Rendu ») |
+| `HB_TSSHIM_UNUSED_BLEND=0` | Désactive l'arrêt du mélange double source inutilisé des pipelines sans cible de couleur (§10, « Rendu ») |
+| `HB_TSSHIM_REPLACE=fix[,dossier]` | Shaders de remplacement `C:\highball\replace\<dossier>` (le lanceur met `fix` par défaut, `none` coupe ; §10 « Rendu ») |
+| `HB_TSSHIM_DUMP=1` | Le shim copie les vertex/pixel shaders de chaque pipeline dans `C:\highball\shaders` (`<empreinte>.vs/.ps`, `pairs-<pid>.txt`), pour `tools/dxilbench` (≈ 100 Mo par run) |
 | `HB_SPATIAL=0\|speakers\|headphones\|external` | Patch Highball 0023 (son surround) |
 
 ### 4.3 Lire les résultats : repères
@@ -720,6 +724,137 @@ lance `make dlls/<dossier>` (cible toujours « à jour »), puis prend le marque
 `rendered by AUSpatialMixer` ; après : la ligne apparaît pour 8 et 12 canaux. **Vérifié en jeu (24 octobre 2026)** : le journal du jeu
 montre les deux flux (12 canaux `0x2d63f`, 8 canaux `0x63f`) rendus par AUSpatialMixer, et l'utilisateur entend le moteur. Même défaut de
 compilation possible pour les autres patches de ce script (0017–0020, 0024, 0025) : non vérifié.
+
+**Rendu : 221 pipelines « no-op » (arbres/objets sans texture ou noirs), 24-25 octobre 2026.** Le journal montrait 221
+`marking PSO(N) as no-op` (D3DMetal saute tous les dessins de ces pipelines) : 148 `Fragment input(s) user(sv_shadingrate0) mismatching
+vertex shader output…` et 73 `Failed to compile fragment function`. Deux causes, prouvées, corrigées dans le shim (`tools/tsshim/d3d12.c`) :
+1. **`SV_ShadingRate`** : la piste « VRS annoncé » est **fausse** : D3DMetal répond déjà `VariableShadingRateTier 0` (`tools/mac_vrs_probe.sh`).
+   Des pixel shaders lisent quand même `SV_ShadingRate` ; le convertisseur Metal de D3DMetal (`libmetalirconverter.dylib`, « Unsupported:
+   shadingrate ») en fait une variable `user(sv_shadingrate0)` que le vertex shader n'écrit pas, Metal refuse le pipeline. Correctif
+   (`tools/tsshim/dxil_shadingrate.c`) : l'entrée est relabellisée `SV_ViewportArrayIndex` (Metal la fournit, 0 = taux 1×1, la valeur sans
+   VRS) dans la métadonnée du bitcode DXIL (constante i8 29 → 5 réécrite sur place, même largeur), `ISG1`, `PSV0` ; empreinte du conteneur
+   recalculée. **Piège : D3DMetal garde ses traductions sur disque** (`$(getconf DARWIN_USER_CACHE_DIR)d3dm/<exe>/shaders.cache`, 540 Mo pour
+   le jeu) **sous l'empreinte de la partie `HASH`** du shader (`vs=8<deux u64>…` dans ses erreurs), pas sous les octets : le correctif modifie
+   donc aussi `HASH`, sinon l'ancienne traduction cassée revient du cache. Résultat en jeu : refus `sv_shadingrate0` **148 → 0**, 1 592 pipelines
+   corrigés par le shim.
+2. **Mélange double source** : D3DMetal (`IsDualSourceBlendingEnabled`) impose le double source au pixel shader dès que la cible 0 a `BlendEnable`
+   et un facteur `SRC1_*`, **même sans cible de couleur** ; le convertisseur n'accepte le double source que d'un shader qui écrit exactement
+   `SV_Target0` et `SV_Target1` (« Unable to force-enable dual-source blending »). Les passes d'ombre du verre, de l'eau, de l'océan et des
+   matériaux en fondu tramé (`…ShadowDepthLightScenario`, 0 cible) gardent le mélange du matériau : 65 des 73 échecs. Correctif : sans cible 0,
+   le shim coupe ce mélange (sans effet sous D3D12). Vérifié par la sonde avec un vrai shader du jeu (1 échec → 0). **Pas encore vérifié en jeu**
+   (installé le 25 octobre, après le run). Restent 8 pipelines `skidmarksDeferredDecalsLightScenario` (traces de pneus) : vrai double source sur
+   1 cible avec un shader qui écrit 3 sorties ; il faudrait retirer une sortie du bitcode, non fait.
+3. **Traces de pneus (8 derniers pipelines, 25 octobre)** : `skidmarksDeferredDecalsLightScenario` mélange vraiment en double source sur
+   1 cible, avec un pixel shader qui écrit `SV_Target0..2` ; le convertisseur exige exactement 0 et 1. Le **même** shader sert aussi à un
+   pipeline à 3 cibles (décalcomanies du GBuffer) qui a besoin de la 3e sortie : la version sans sortie 2 n'est donc donnée qu'aux pipelines
+   en double source. Mécanisme : `HB_TSSHIM_REPLACE=<dossiers>` (le lanceur met `fix` par défaut ; `none` coupe), shaders de remplacement
+   `C:\highball\replace\<dossier>\<empreinte>.ps`, sous-dossier `dualsrc\` = seulement si la cible 0 mélange avec un facteur `SRC1`
+   (la règle de D3DMetal). `tools/mac_shader_fixes.sh` les reconstruit depuis la copie `HB_TSSHIM_DUMP` (désassemblage/réassemblage avec la
+   DXC de D3DMetal, `tools/dxilbench/replace_output.py … drop`) et ne garde un correctif que si le banc montre qu'il compile en double source.
+   Vérifié au banc avec la vraie paire du jeu (VS `ca0ae82f…` + PS) : original refusé, corrigé → pipeline Metal créé. Une mise à jour du jeu
+   change les empreintes : le correctif ne s'applique plus (8 « no-op » reviennent), sans autre effet.
+**Sapins noirs (non résolu au 25 octobre)** : présents aussi avec le shim d'origine, donc sans lien avec ces correctifs ; ils ne viennent pas
+des pipelines « no-op ». Le feuillage = `uber_foliage*` (les branches `uber_branch*` sont correctes). Pistes **écartées par mesure** :
+VRS annoncé (tier 0 déjà) ; `saturate(NaN)` (Metal donne 0 comme D3D, `dxilbench nantest` ; un premier test faux venait de DXC qui
+simplifie `x/x` à la compilation) ; cible non écrite (le feuillage n'écrit pas `SV_Target0` sur 8 cibles, mais Metal la laisse intacte,
+`dxilbench unwritten`) ; avertissements du convertisseur (aucun sur les 4 368 shaders, sauf « shadingrate »). Le pixel shader principal du
+feuillage écrit `SV_Target1..4` (vitesse, 2 cibles entières, albedo en cible 4 = `mix(texture, DISTANT_COLOUR_BLEND.rgb, .a)` ; la couleur
+lointaine vient d'une texture-tableau lue dans le vertex shader). Expérience prévue : `HB_TSSHIM_REPLACE=fix,albedo` (albedo du feuillage
+forcé magenta) pour séparer « albedo noir » de « éclairage/matériau ». `HB_TSSHIM_DEBUG=1` journalise maintenant les 8 formats de cibles,
+le mélange et le masque de chaque pipeline ; `=2` ajoute les ressources (500 Mo, lent).
+**Plantages vus le 25 octobre** : (a) `0x143217541` lecture `0x8` = code réseau du jeu (`network_session/coordinator`, `CrashReport.xml`),
+déjà vu le 23 octobre ; (b) trois `c0000409` au chargement (après lecture de `media\shadersdxil.zip`), avec et sans les correctifs, puis plus
+rien avec le même shim : cause inconnue (peut-être le traitement du rapport de plantage précédent au démarrage).
+**Résultat « albedo magenta » (25 octobre)** : les arbres `uber_foliage` deviennent magenta **et éclairés** (l'éclairage marche) ; les
+sapins noirs restent noirs, donc **ils ne sont pas dessinés par ces shaders**. Toutes les familles du GBuffer écrivent l'albedo en
+`SV_Target4` (`T1:f T2:u T3:u T4:f`). Essai suivant : `HB_TSSHIM_REPLACE=fix,colors` (dossier `replace/colors` : magenta `uber_foliage`,
+cyan `projection_lod`, jaune `environment`, vert `uberlod`, bleu `uber_branch`) avec `HB_TSSHIM_DUMP=1` pour copier les shaders encore
+inconnus. **Attention : la trace PE ci-dessous est RETIRÉE** (elle faisait planter le démarrage, voir plus bas) ; la trace utilisée est
+`tools/mac_trace_faults.sh` (côté macOS, `ntdll.so`, canal `fh6fault`, lecture mémoire par `mach_vm_read_overwrite`), vérifiée avec `tools/excprobe`.
+**Résultat « couleurs » et essai de profondeur (25 octobre)** : les couleurs ne servent qu'à savoir quel shader dessine quoi (ce ne sont pas
+des correctifs). Grands arbres magenta (`uber_foliage`), troncs bleus (`uber_branch`), rails jaunes ; les feuilles proches restent **noires**,
+et des arbres magenta de loin deviennent noirs en s'approchant. Le feuillage proche passe deux fois : une pré-passe de profondeur (shaders
+`ShadowDepth`, test GREATER_EQUAL, écrit la profondeur), puis le GBuffer `uber_foliageTrackFPlusPlus` (test EQUAL, sans écriture), qui ne
+produit **aucun pixel**. Essai `HB_TSSHIM_DEPTH_EQUAL=1` (EQUAL sans écriture → « égal ou plus près » + biais de 8) : 3 592 pipelines touchés,
+rendu cassé (blocs gris), feuilles toujours noires. **Ce n'est donc pas un petit écart de profondeur ; ne pas utiliser cette option.** Le
+feuillage n'utilise ni tessellation (seulement l'océan et la neige `terr_mega`) ni geometry shader. Pistes restantes : vertex shader du
+GBuffer proche (positions dégénérées ou NaN), dessins sautés (ExecuteIndirect, instances), test de stencil.
+**Inspecteur (25 octobre, à la place des codes couleur)** : `HB_TSSHIM_INSPECT=1` (shim, `tools/tsshim/inspect.c`) journalise tout ce que
+le jeu crée (chaque pipeline avec le nom de ses shaders lu dans la partie ILDN, sa profondeur, son stencil, son culling, la réponse de
+D3DMetal ; ressources, tas, root/command signatures, listes : réussites et échecs détaillés) dans `C:\highball\logs\inspect-<pid>.log`.
+Pendant 100 ms toutes les 5 s (`HB_TSSHIM_INSPECT_PERIOD`/`_WINDOW`), chaque dessin d'une liste directe est entouré d'une requête
+d'occlusion (pixels écrits). Un pipeline qui n'écrit rien, ou dont un shader contient un mot de `HB_TSSHIM_INSPECT_WATCH` (ex. `foliage`),
+reçoit 4 « jumeaux » invisibles (aucune écriture) créés sur un fil à part : sans pixel shader ni profondeur ; idem sans culling ; avec le
+pixel shader du jeu sans profondeur ; avec sa profondeur sans stencil. Chaque dessin mesuré passe d'abord par les jumeaux : le journal dit
+où les pixels se perdent (rien à l'écran, culling, discard, profondeur, stencil). Max 400 pipelines (`HB_TSSHIM_INSPECT_MAX`). Création des
+pipelines sérialisée (numéros = « PSO(N) » de D3DMetal ; les jumeaux prennent des numéros, journalisés). Rapport en français :
+`bash tools/mac_fh6_inspect.sh` (`tools/mac_fh6_inspect.py`, joint le journal Wine `out/fh6-after.log` : no-op, plantages, DLL), écrit
+`out/inspect-report.txt`. Vérifié sans le jeu : `bash tools/mac_vrs_probe.sh inspect` (`tools/inspectprobe` : 8 triangles qui perdent
+leurs pixels à une étape connue, dont un pipeline en stream et un ExecuteIndirect) → 8/8. Sans `HB_TSSHIM_INSPECT` le shim fait exactement
+la même chose qu'avant. Le shim remplacé est gardé à chaque reconstruction (`d3dmetal-tsshim-hb.d3d12.dll.last.bak`, `--last`).
+**Premier résultat de l'inspecteur (25 octobre, 6 min de jeu, `out/inspect-crash-1603.log` + partie de 16 h 05)** : 22 875 pipelines,
+0 refusé, 0 no-op, aucun échec de ressource. Feuilles proches noires = **test de profondeur EQUAL** : `uber_foliageTrackFPlusPlusLightScenario_I`
+(GBuffer du feuillage, EQUAL sans écriture) a 569 dessins sur 2 521 mesurés où le pixel shader produit des pixels (jumeau 2) mais où EQUAL
+les refuse tous (jumeau 3), et un pipeline (6750) toujours refusé. Même défaut sur `environmentTrackFPlusPlus*` et `characterskin*` (EQUAL).
+La pré-passe (`uber_foliage*ShadowDepth*`, GREATER_EQUAL, Z inversé) écrit une profondeur que la passe couleur, autre vertex shader, ne
+retrouve pas au bit près. L'ancien essai `HB_TSSHIM_DEPTH_EQUAL` avait bien choisi GREATER_EQUAL + biais 8, mais sur les 3 592 pipelines
+EQUAL dont les passes plein écran (composite, classement de pixels) qui se servent d'EQUAL pour trier : d'où les blocs gris ; et 8 unités ne
+suffisaient peut-être pas. `D3DM_POSITION_INVARIANCE` vaut 1 par défaut (drapeau 1<<4 de `IRCompilerSetCompatibilityFlags`, lu dans
+`D3DMCompiler::CreateIRCompiler`) : ce n'est pas le levier. **Mesure suivante** : les pipelines EQUAL étudiés ont 4 jumeaux de plus
+(GREATER_EQUAL ; LESS_EQUAL ; GREATER_EQUAL + biais 64 ; GREATER_EQUAL + biais 4096 et pente 1), lignes `equal` du journal, section 3b du
+rapport : quelle correction rendrait quels pixels, sans rien changer à l'image. Sonde : 9/9 (dont un cas « juste devant » : LESS_EQUAL et
+biais 64 passent, GREATER_EQUAL non → D3DMetal applique bien le DepthBias). Fenêtre par défaut ramenée à 40 ms (avec 100 ms, 45 % des
+dessins n'avaient pas de place dans le tas de requêtes). Comptage des ressources étendu à `ID3D12Device10` (CreateCommittedResource3…).
+Sauvegarde du shim d'avant l'inspecteur : `d3dmetal-tsshim-hb.d3d12.dll.pre-inspect.bak`.
+**Plantage du 25 octobre 15 h 22** : faute volontaire `0x1434b9f6f` (écriture à 0) avec `rax = 0x800705AA`
+(`ERROR_NO_SYSTEM_RESOURCES`, « ressources système insuffisantes ») : le jeu s'arrête sur ce code d'erreur. À relier à l'appel qui le
+renvoie (l'inspecteur journalise les échecs de création D3D12).
+**Plantage du 25 octobre 16 h 03 (1re partie avec l'inspecteur)** : au chargement de la carte (2 965 → 17 033 pipelines en 25 s),
+juste après « AGX: exceeded compiled variants footprint limit » (message présent dans presque toutes les parties, même normales),
+faute en lecture à `0xd90f` dans libdispatch (`_dispatch_set_priority_and_voucher_slow+90`, appelé par `_dispatch_block_invoke_direct`)
+depuis le pilote `AGXMetalG17X` (`Metal4To3ConversionUtility::createFunction` → `createLinkedFunctions`), puis fautes en boucle
+dans ntdll. Jamais vu dans les 16 parties d'avant (rapports `fh6fault`). Adresses retrouvées avec `vmmap` sur un processus x86_64
+Metal (même décalage du cache partagé) et `atos`. Hypothèse : les requêtes d'occlusion de l'inspecteur font compiler au pilote des
+variantes de plus ; à confirmer en relançant (si ça revient, ne pas mesurer pendant les chargements).
+**Revenu à 16 h 39** (même adresse, même fil 0148, même moment : ~14 000 pipelines en 10 s, après le même « footprint limit »). Dans les
+deux parties plantées, l'inspecteur avait fait des jumeaux du pipeline 2829 `ForzaUIMaterialScreenShadow` (VS + **GS** + PS ; jumeaux 0/1
+sans pixel shader) ; la partie qui a passé le chargement avait étudié un autre pipeline. Metal émule GS/HS/DS (fonctions liées, d'où
+`createLinkedFunctions`) : l'inspecteur ne fait plus de jumeaux pour les pipelines avec GS, HS, DS, AS ou MS (`emulated`, pas de copie).
+**Revenu à 16 h 44 sans aucun jumeau** : ce n'était donc pas (seulement) les jumeaux. L'instruction fautive lit `gs:[0xe0]`, le
+« voucher » de libdispatch dans le TSD macOS (sur Mac, `%gs` = TSD pthread, partagé avec le TEB que voit le code PE ; ce Wine échange
+déjà les cases 0x20 et 0x68 à chaque passage) ; le voucher du bloc (rax) vaut 0xd903/0xd43f/0xdacb, pas une adresse. Le fil 0148
+fait d'ordinaire du réseau. Hypothèse retenue : la création des pipelines un par un (verrou `pso_lock`, pour suivre les numéros de
+D3DMetal) ralentit le chargement et fait compiler des shaders par des fils qui n'en compilent pas d'habitude. Désormais, par défaut,
+l'inspecteur ne sérialise plus (`HB_TSSHIM_INSPECT_SERIAL=1` pour l'ancien mode ; numéros propres sinon, le rapport ne relie plus les
+« no-op » aux pipelines) et ne mesure ni ne fait de jumeaux tant que le jeu a créé un pipeline dans les 2 dernières secondes.
+**Plantage « exécution de 0x1 » (25 octobre, trace `fh6fault`)** : deux fils sur **un même objet libéré**. Fil principal : faute en
+`exe+3217541` en copiant un `std::function` d'un objet en `0x4cd233a80` (pointeur lu = 1). Fil de pool : `invoke_async_completion`
+(`xgameruntime`, `xthreading.c:1249`) appelle la routine de fin d'un `XAsyncBlock` en `0x4cd233a90` (dans le même objet), routine = 1.
+Le crash « exécution en 0x4CE7FEE00 » du 24 octobre (fil d'un appel HTTP Xbox) a la même forme. Correctif `tools/mac_fix_xasync_inline.sh`
+(xgameruntime, moteur + préfixe, `.pre-fh6-xasyncdefer.bak`, `--undo`) : (1) les appels que Wine réalise lui-même (`xgr_async_complete_ex` :
+`XNetworkingQuerySecurityInformationForUrlAsync` que libHttpClient demande avant chaque requête, XStore, XGameUI, XGameSave, XUser) ne finissent
+plus dans l'appel mais sur le pool après le retour, comme sous Windows (`XGR_INLINE_COMPLETIONS=1` = ancien comportement) ; (2) une routine
+de fin qui n'est pas du code (adresse 1, tas) n'est plus appelée : `ERR` « not calling completion routine … (block begun or completed from
+<adresse>) », qui nomme la fonction responsable. Sonde `tools/asyncprobe` (12 000 appels sur 4 fils) : ancien = 18 fins avant le retour,
+12 000 tâches déjà finies au retour ; corrigé = 17 et 141 ; jamais de double livraison. **Le correctif ne prouve pas la cause** : la prochaine
+ligne « not calling completion routine » le dira.
+**Trace des exceptions (25 octobre)** : le jeu attrape lui-même ses fautes (il écrit `CrashReport.xml`, puis s'arrête par une 2e faute
+volontaire : écriture à 0 en `0x1434B9F6F`, ou lecture dans son rapporteur en `0x143217541`) ; la boîte « Unhandled page fault » ne montre donc
+jamais la cause. `tools/mac_trace_exceptions.sh` ajoute à `ntdll` (`exception.c`, `dispatch_exception`) une trace de chaque **première**
+exception sur le canal `fh6exc` (niveau ERR, visible avec `FH6_DEBUG="err+all,+loaddll"`) : code, module+décalage, paramètres, pile de
+16 niveaux ; sans les pièges de la protection ; 3 lignes max par pile, 3000 en tout. Vérifiée avec `tools/excprobe` (erreur mémoire et
+exception logicielle rattrapées, piles exactes). Sauvegardes `.pre-fh6-exctrace.bak`, `--undo`. **Retirée le 25 octobre (`--undo`) : avec elle,
+3 démarrages sur 3 ont planté en moins de 3 min (`forzahorizon6.exe+3217544`, lecture de `D8560258C0AEDCC6`, valeur fixe d'un essai à l'autre) ;
+sans elle, mêmes réglages, le jeu tourne. La protection n'accepte pas de changement dans le chemin d'exception de `ntdll.dll` : ne pas la
+réinstaller.** Ce qu'elle a montré : la fonction `exe+3217541/4` est appelée par un fil de travail `exe+34d0806 → 34d6c2e → 34d7cc2 → 323cd8e →
+321c7a3`. Plantages connus à expliquer (désormais avec `tools/mac_trace_faults.sh`) :
+`0x143217541` (lecture 0x8), `0x1434B9F6F` (« Fatal Error », écriture 0), exécution en `0x4CE7FEE00` (fil d'un appel HTTP Xbox), `c0000409`
+au chargement ; les trois premiers pendant `network_session/coordinator` (jeu en ligne).
+Outils : `tools/mac_vrs_probe.sh` (sonde Wine sans le jeu, préfixe à part `out/probe-prefix`, ne gêne pas un jeu lancé : `features`,
+`pipeline`, `targets <ps> <n> [dual]`, `--new-shim` pour tester les sources avant installation), `tools/dxilbench/dxilbench.mm` (banc natif
+macOS x86_64 avec la `libdxcompiler` et le convertisseur de D3DMetal : `selftest`, `variants`, `settings`, `dualtest`, `dis`, `scan`, `pair`),
+`tools/mac_pso_report.sh` (compte avant/après par raison, relie les PSO de D3DMetal aux shaders du shim). Journaux d'avant :
+`out/fh6-after.avant-shadingrate.log`. Shim d'avant : `renderers/d3dmetal-tsshim-hb.d3d12.dll.pre-shadingrate.bak` (`tools/mac_setup_tsshim.sh --previous`).
 
 ---
 
