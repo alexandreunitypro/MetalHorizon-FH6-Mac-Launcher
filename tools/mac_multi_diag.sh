@@ -157,11 +157,11 @@ fi
 if LC_ALL=C grep -a -q ":udpreq:" "$LOG"; then
     refused=$(LC_ALL=C grep -a ":udpreq:" "$LOG" | grep "setsockopt" | grep -c -- "-> -1")
     kept=$(LC_ALL=C grep -a ":udpreq:" "$LOG" | grep -c "bind result 0"); closed=$(LC_ALL=C grep -a ":udpreq:" "$LOG" | grep -c " closed")
-    if [ "$refused" -gt 0 ]; then echo "KO    $refused option(s) refusee(s) sur les sockets UDP du jeu: $(LC_ALL=C grep -a ":udpreq:" "$LOG" | grep setsockopt | grep -- "-> -1" | grep -o -E "name [A-Z_0-9]+" | sort -u | tr '\n' ' ')"
+    if [ "$refused" -gt 0 ]; then echo "KO    $refused option(s) refusee(s) sur les sockets UDP du jeu: $(LC_ALL=C grep -a ":udpreq:" "$LOG" | grep setsockopt | grep -- "-> -1" | grep -o -E "name (0x[0-9a-f]+|[A-Z_0-9]+)" | sed "s/name 0x4c/name IP_USER_MTU/" | sort -u | tr '\n' ' ')"
     else echo "OK    aucune option refusee sur les sockets UDP du jeu"; fi
     echo "info  sockets UDP lies: $kept, fermes: $closed"
-    qos=$(LC_ALL=C grep -a ":udpreq:" "$LOG" | grep "send to" | grep -c "port 3075 ")
-    other=$(LC_ALL=C grep -a ":udpreq:" "$LOG" | grep "send to" | grep -v -E "port (3075|1900|53) " | grep -c "status 0")
+    qos=$(LC_ALL=C grep -a ":udpreq:" "$LOG" | grep "send to" | grep -c "port 3075,")
+    other=$(LC_ALL=C grep -a ":udpreq:" "$LOG" | grep "send to" | grep -v -E "port (3075|1900|53)," | grep -c "status 0")
     if [ "$qos" -gt 0 ]; then echo "OK    mesures de latence QoS envoyees ($qos pings vers le port 3075)"
     else echo "KO    aucun ping QoS UDP envoye par le jeu: le ticket de matchmaking part sans latence"; fi
     [ "$other" -gt 0 ] && echo "info  $other envois UDP vers d'autres serveurs (serveur de jeu ?), voir section 3c"
