@@ -1,13 +1,18 @@
 #!/bin/bash
-# Launch FH6 Store through xodus exactly like work/diag-codebytes.sh did, but without its
-# 14-second kill, with a targeted log, and print a summary when the game ends.
+# Launch FH6 Store through xodus on Blackwell Engine with a targeted log, and print a summary when the game ends.
+# No CrossOver.app: the engine, Apple's D3DMetal and the DirectX 12 shim are the ones the MetalHorizon app installs in
+# ~/Library/Application Support/MetalHorizon (open the app once). FH6_ENGINE=<engine folder> tries another engine.
 # Usage: bash tools/mac_launch_fh6.sh [max-seconds, default 900]
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 ROOT="/Users/alexandre/Documents/Codex/2026-10-19/goal-reprend-son-travail-on-invente"
-ENGINE="$ROOT/work/crossover-source/out-x64/engine"
-GPTK="/Users/alexandre/.codex/visualizations/2026/10/19/01a1562c-64fc-74c0-9f71-acf814cbaad7/Blackwell FH6 Final.app/Contents/Resources/GPTK4/external"
-PREFIX="$ROOT/work/audit/gamefarm-audit/.blackwell-wine"
+MH="$HOME/Library/Application Support/MetalHorizon"
+ENGINE="${FH6_ENGINE:-$MH/Blackwell Engine}"
+D3DM="$MH/D3DMetal"; GPTK="$D3DM/external"; SHIM="$MH/Shim/wine"
+for f in "$ENGINE/bin/wine" "$ENGINE/lib/libgnutls.30.dylib" "$GPTK/libd3dshared.dylib" "$SHIM/x86_64-windows/apd12.dll"; do
+    [ -e "$f" ] || { echo "STOP: $f is missing: open MetalHorizon once, it installs Blackwell Engine and D3DMetal"; exit 1; }
+done
+PREFIX="$HOME/FH6/.blackwell-wine"
 SOURCE="$ROOT/work/audit/gamefarm-audit"
 MAX="${1:-900}"
 mkdir -p "$REPO/out"
@@ -38,49 +43,22 @@ case "${FH6_GPU:-nvidia}" in
 esac
 echo "GPU reported to the game: $D3DM_DEVICE_DESCRIPTION"
 export WINEMSYNC=1
-export WINEDLLPATH_PREPEND="$ENGINE/renderers/d3dmetal-tsshim/wine"
-export HB_D3D12_REAL="Z:$ENGINE/renderers/d3dmetal-tsshim/wine/x86_64-windows/apd12.dll"
+# Apple's d3d12/dxgi halves behind Highball's shim, as the app assembles them (app/Resources/metalhorizon-play.sh)
+export WINEDLLPATH_PREPEND="$SHIM:$D3DM/wine"
+export HB_D3D12_REAL="Z:$SHIM/x86_64-windows/apd12.dll"
 export WINEDEBUG="${FH6_DEBUG:-+timestamp,+loaddll,warn+process,err+all}"
 export WINEDLLOVERRIDES="concrt140,msvcp140,msvcp140_atomic_wait,vcruntime140,vcruntime140_1=n,b"
-export DYLD_LIBRARY_PATH="$ENGINE/lib:/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/lib64:$GPTK"
+export DYLD_LIBRARY_PATH="$ENGINE/lib:$GPTK"   # the engine's own GnuTLS, FreeType, MoltenVK, then D3DMetal
 export DYLD_FRAMEWORK_PATH="$GPTK"
 export XODUS_RUNTIME_DIR=/private/tmp/xodus-runtime-test
-# FH6_NO_TSSHIM=1: test with Apple's own d3d12.dll instead of the d3dmetal-tsshim + apd12.dll
-if [ -n "${FH6_NO_TSSHIM:-}" ]; then unset WINEDLLPATH_PREPEND HB_D3D12_REAL; echo "tsshim disabled"; fi
-# FH6_CX_GPTK=1: use CrossOver.app's D3DMetal (GPTK) files instead of the GPTK4 copy; with the GPTK4
-# copy D3D12CreateDevice itself crashes (tools/mac_d3d12_matrix.sh, setups 1-2 vs 3)
-if [ -n "${FH6_CX_GPTK:-}" ]; then
-    CX="/Applications/CrossOver.app/Contents/SharedSupport/CrossOver"
-    CXEXT="$CX/lib64/apple_gptk/external"
-    # FH6_D3DM4=1: same CrossOver d3d12 halves, but Apple's D3DMetal 4.0b3 (GPTK4 folder). It reports
-    # shader model 6.8; D3DMetal 3.0 stops at 6.6 (tools/mac_d3d12_mix.sh, B vs A).
-    [ -n "${FH6_D3DM4:-}" ] && CXEXT="$GPTK"
-    export CX_APPLEGPTK_LIBD3DSHARED_PATH="$CXEXT/libd3dshared.dylib"
-    export DYLD_LIBRARY_PATH="$ENGINE/lib:$CX/lib64:$CXEXT" DYLD_FRAMEWORK_PATH="$CXEXT"
-    # The Highball shim (tools/mac_setup_tsshim.sh) in front of CrossOver's d3d12 clears FH205/FH206.
-    # FH6_NO_SHIM=1 skips it; without the built shim folder we also fall back to the plain path.
-    HBSHIM="$ENGINE/renderers/d3dmetal-tsshim-hb/wine"
-    if [ -z "${FH6_NO_SHIM:-}" ] && [ -f "$HBSHIM/x86_64-windows/d3d12.dll" ]; then
-        export WINEDLLPATH_PREPEND="$HBSHIM:$CX/lib64/apple_gptk/wine"
-        export HB_D3D12_REAL="Z:$HBSHIM/x86_64-windows/apd12.dll"
-        echo "Highball shim in front (shader-model/depth-resolve/append-offsets); real d3d12 = CrossOver"
-        # Shader fixes the shim hands D3DMetal in place of the game's (C:\highball\replace\fix, built by
-        # tools/mac_shader_fixes.sh): the skid-mark decal pixel shader without its outputs above SV_Target1, only in
-        # the dual-source pipelines that need it. HB_TSSHIM_REPLACE=none turns it off; fix,<folder> adds an experiment.
-        if [ -z "${HB_TSSHIM_REPLACE:-}" ] && [ -d "$PREFIX/drive_c/highball/replace/fix" ]; then export HB_TSSHIM_REPLACE=fix; fi
-        [ -n "${HB_TSSHIM_REPLACE:-}" ] && echo "shader replacements: $HB_TSSHIM_REPLACE"
-        # HB_TSSHIM_INSPECT=1: the shim's inspector (tools/tsshim/inspect.c) logs everything the game creates and where each
-        # draw's pixels go; HB_TSSHIM_INSPECT_WATCH=foliage follows those shaders from their first draw. Report afterwards:
-        # bash tools/mac_fh6_inspect.sh
-        [ -n "${HB_TSSHIM_INSPECT:-}" ] && echo "inspector: on (watch: ${HB_TSSHIM_INSPECT_WATCH:-none}); report: bash tools/mac_fh6_inspect.sh"
-    else
-        unset HB_D3D12_REAL
-        export WINEDLLPATH_PREPEND="$CX/lib64/apple_gptk/wine"
-        [ -z "${FH6_NO_SHIM:-}" ] && echo "note: shim not built yet (run tools/mac_setup_tsshim.sh) -> FH205/FH206 will persist"
-    fi
-    echo "using CrossOver.app GPTK, D3DMetal from $CXEXT"
-fi
-
+# FH6_NO_TSSHIM=1: test with Apple's own d3d12.dll without the shim (the game then reports FH205/FH206)
+if [ -n "${FH6_NO_TSSHIM:-}" ]; then export WINEDLLPATH_PREPEND="$D3DM/wine"; unset HB_D3D12_REAL; echo "tsshim disabled"; fi
+# Shader fixes the shim hands D3DMetal in place of the game's (C:\highball\replace\fix, tools/mac_shader_fixes.sh);
+# HB_TSSHIM_REPLACE=none turns them off. HB_TSSHIM_INSPECT=1: the shim's inspector (report: bash tools/mac_fh6_inspect.sh).
+if [ -z "${FH6_NO_TSSHIM:-}" ] && [ -z "${HB_TSSHIM_REPLACE:-}" ] && [ -d "$PREFIX/drive_c/highball/replace/fix" ]; then export HB_TSSHIM_REPLACE=fix; fi
+[ -n "${HB_TSSHIM_REPLACE:-}" ] && echo "shader replacements: $HB_TSSHIM_REPLACE"
+[ -n "${HB_TSSHIM_INSPECT:-}" ] && echo "inspector: on (watch: ${HB_TSSHIM_INSPECT_WATCH:-none}); report: bash tools/mac_fh6_inspect.sh"
+echo "Blackwell Engine: $ENGINE; D3DMetal $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$GPTK/D3DMetal.framework/Versions/A/Resources/Info.plist" 2>/dev/null)"
 # FH6 refuses to run from a long folder ("Installation path is too long", message box seen on the Mac).
 # The game folder is renamed to ~/FH6 by tools/mac_move_short.sh (old path kept as a symlink).
 # FH6_LONG_PATH=1 keeps the old long path.

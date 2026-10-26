@@ -90,7 +90,7 @@ if [ "$MODE" = run ]; then
         export FH6_DEBUG="+timestamp,err+all,err-module,err-virtual,fixme-all,fixme+gdkc,fixme+winhttp,fixme+winsock,warn+gdkc,warn+winhttp,warn+winsock,+hctrace,+httpreq,+udpreq,+loaddll"
         export XGDK_HC_TRACE=1   # xgameruntime only hooks libHttpClient's trace when asked
     fi
-    export FH6_CX_GPTK="${FH6_CX_GPTK:-1}" FH6_D3DM4="${FH6_D3DM4:-1}"
+    : # Blackwell Engine + D3DMetal installed by MetalHorizon (tools/mac_launch_fh6.sh), no CrossOver.app
     echo "== jeu lance avec les traces reseau (max ${MAX}s). Va dans le mode en ligne, laisse chercher 2-3 min, puis ferme par le menu."
     bash "$REPO/tools/mac_launch_fh6.sh" "$MAX" > "$OUTDIR/multi-diag-run.txt" 2>&1
     kill "$SAMPLER" 2>/dev/null; wait "$SAMPLER" 2>/dev/null
