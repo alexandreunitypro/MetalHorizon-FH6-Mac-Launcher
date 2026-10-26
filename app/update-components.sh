@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 TAG="${1:?usage: app/update-components.sh <tag> <engine tarball> <d3dmetal tarball>}"; ENGINE="${2:?}"; D3DM="${3:?}"
-REPO_URL="https://github.com/alexandreunitypro/FORZA-LAUNCHER-FOR-MAC-BLACKWELL-PROJECT"
+REPO_URL="https://github.com/alexandreunitypro/blackwell-engine"   # public: the app downloads from its releases
 python3 -I - "$TAG" "$ENGINE" "$D3DM" "$REPO_URL" > components.json <<'PY'
 import hashlib, json, os, re, sys
 tag, engine, d3dm, repo = sys.argv[1:5]

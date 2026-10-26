@@ -45,7 +45,7 @@ json.dump({"name": "Blackwell Engine", "version": version, "built": time.strftim
            "commit": commit, "seriesSha256": series, "wineSource": i["wine"]["url"], "wineSha256": i["wine"]["sha256"],
            "llvmMingwSha256": i["llvm-mingw"]["sha256"],
            "deps": {k: v["url"] for k, v in i["deps"].items() if isinstance(v, dict)},
-           "source": "https://github.com/alexandreunitypro/FORZA-LAUNCHER-FOR-MAC-BLACKWELL-PROJECT/tree/main/engine"},
+           "source": "https://github.com/alexandreunitypro/blackwell-engine"},
           open(out, "w"), indent=2)
 PY
 
