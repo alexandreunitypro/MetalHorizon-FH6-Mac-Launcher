@@ -1,63 +1,70 @@
-# Recette du moteur MetalHorizon
+# Blackwell Engine
 
-Le moteur, c'est Wine avec tous les patches du projet. Aujourd'hui, celui qui fait tourner le jeu a été construit
-à la main, conversation après conversation. Ce dossier le rend **reproductible** : la même source, la même liste
-de patches, un script, et on obtient le même moteur sur n'importe quel Mac, puis dans l'app MetalHorizon.
+Blackwell Engine est le Wine de MetalHorizon : les sources CrossOver 26.3 publiées par CodeWeavers (LGPL), tous les
+patches du projet, et ses propres bibliothèques x86_64. **Il n'utilise rien de CrossOver.app.** L'app MetalHorizon le
+télécharge et l'installe toute seule ; ce dossier sert à le construire et à le vérifier.
 
-## Ce qu'il y a ici
+## La chaîne complète, sans CrossOver
+
+| Pièce | D'où elle vient | Comment l'utilisateur l'obtient |
+|---|---|---|
+| Wine (Blackwell Engine) | Sources CrossOver 26.3 + [`series`](series) | Téléchargé par l'app (release GitHub) |
+| GnuTLS, GMP, FreeType, MoltenVK (x86_64) | Sources officielles, [`build-deps.sh`](build-deps.sh) | Dans Blackwell Engine (`lib/`) |
+| Shim DirectX 12 de Highball | [`tools/tsshim`](../tools/tsshim/), compilé par [`package.sh`](package.sh) | Dans Blackwell Engine (`renderers/tsshim`) |
+| D3DMetal 4 + les moitiés d3d12/dxgi de Wine | Le dossier `redist/lib` du Game Porting Toolkit 4 d'Apple, intact | Téléchargé par l'app **après acceptation de la licence d'Apple** |
+| xodus (connexion Xbox, téléchargement, licence) | [xodus](https://github.com/xodus-gaming/xodus) + nos patches | Dans l'app |
+
+La licence d'Apple (sections 2A(iii) et 2C) permet de distribuer séparément le Framework et les Redistributables,
+à des fins non commerciales et avec leurs mentions. MetalHorizon est gratuit, et l'app affiche `License.rtf` avant
+d'installer quoi que ce soit.
+
+## Ce qui remplaçait CrossOver, et pourquoi ça marche maintenant
+
+- **Le pont d3d12** : on croyait que celui du Game Porting Toolkit 4 « ne marchait pas avec ce Wine » (appel à
+  l'adresse 0 dans `WineMonitor::Init`). En réalité, dans le kit d'Apple, `d3d12.so`, `dxgi.so`, `d3d12core.so`… sont
+  tous des **liens** vers une seule bibliothèque, `libd3dshared.dylib`. Le moteur en contenait des **copies** : macOS
+  chargeait alors plusieurs exemplaires séparés, et un seul recevait la table de fonctions de Wine
+  (`Win32DispatchInit`). Avec les liens, `D3D12CreateDevice` réussit, avec ou sans le shim, et sans aucun fichier de
+  CrossOver (vérifié le 26 octobre 2026 avec `tools/d3d12probe`).
+- **Le shim** : il charge le vrai `d3d12.dll` d'Apple sous le nom `apd12.dll`. Wine reconnaît ses DLL intégrées
+  par leur nom d'export : la copie doit donc dire `apd12.dll` à l'intérieur. Comme Highball, l'app fait cette copie
+  et ce renommage **sur le Mac de l'utilisateur** (`app/Sources/MetalHorizon/PEFile.swift`) : aucun fichier d'Apple
+  modifié n'est distribué. `apd12.so` est un lien vers `d3d12.so`, pour rester la même bibliothèque.
+- **GnuTLS, FreeType, MoltenVK** : construits ici en x86_64 et rangés dans `lib/` du moteur, avec des chemins
+  `@loader_path`. GnuTLS embarque Nettle et ne dépend que de GMP, comme celle de CrossOver.
+
+## Fichiers
 
 | Fichier | Rôle |
 |---|---|
-| [`inputs.json`](inputs.json) | Les sources épinglées par SHA-256 : CrossOver 26.3.0 (le même tarball que Highball), llvm-mingw 20260908, les en-têtes FreeType 2.13.3, et les options de `configure` du moteur actuel. |
-| [`series`](series) | L'ordre des patches. |
-| [`patches/`](patches/) | 9 patches, générés depuis l'arbre du moteur actuel. Chacun dit en tête d'où viennent ses changements et s'il contient des diagnostics. |
-| [`make-series.py`](make-series.py) | Régénère `patches/` depuis l'arbre de travail. Il s'arrête si un fichier modifié n'appartient à aucun patch : rien ne peut être oublié. |
-| [`verify-series.sh`](verify-series.sh) | Prouve que source + série = l'arbre du moteur actuel. |
-| [`build.sh`](build.sh) | Construit le moteur dans un dossier à part et produit `metalhorizon-engine-<date>-<commit>.tar.xz`. |
+| [`inputs.json`](inputs.json) | Sources épinglées par SHA-256 : CrossOver 26.3.0, llvm-mingw 20260908, GMP, Nettle, GnuTLS, FreeType, MoltenVK |
+| [`series`](series), [`patches/`](patches/) | Les 9 patches, générés depuis l'arbre du moteur qui fait tourner le jeu |
+| [`make-series.py`](make-series.py) | Régénère `patches/` depuis l'arbre de travail ; s'arrête si un fichier modifié n'a pas de groupe |
+| [`verify-series.sh`](verify-series.sh) | Prouve que source + série = l'arbre de travail (11 145 fichiers identiques) |
+| [`build-deps.sh`](build-deps.sh) | Construit GMP, Nettle, GnuTLS, FreeType en x86_64 et prend MoltenVK |
+| [`build.sh`](build.sh) | Construit Blackwell Engine dans `~/BlackwellEngine-build/out/engine` |
+| [`package.sh`](package.sh) | Ajoute le shim, refuse tout fichier d'Apple ou de CrossOver, produit `blackwell-engine-<version>.tar.xz` |
+| [`package-d3dmetal.sh`](package-d3dmetal.sh) | Emballe le `redist/lib` d'Apple tel quel, avec sa licence : `d3dmetal-<version>-redist.tar.xz` |
 
-## Vérifié (25 octobre 2026)
-
-`verify-series.sh` donne **IDENTICAL** : la série appliquée à la source d'origine reproduit l'arbre du moteur
-actuel, 11 145 fichiers comparés. Seules différences permises : `configure` (régénéré par autoconf 2.73 sur le
-Mac ; la série n'y ajoute que les 2 lignes de `xgameruntime`) et les dossiers de tests, qui ne sont pas construits.
+## Construire une version
 
 ```sh
-W=/Users/alexandre/Documents/Codex/2026-10-19/goal-reprend-son-travail-on-invente/work
-bash engine/verify-series.sh "$W/crossover-source/sources/wine" --tarball "$W/crossover-sources.tar.gz"
+brew install bison pkgconf
+bash engine/build.sh
+bash engine/package.sh 1.0
+bash engine/package-d3dmetal.sh "Evaluation environment for Windows games 4.0 beta 3.dmg"
+bash app/update-components.sh blackwell-engine-1.0 ~/BlackwellEngine-build/blackwell-engine-1.0.tar.xz ~/BlackwellEngine-build/d3dmetal-4.0b3-redist.tar.xz
 ```
 
-**Pas encore fait : une construction complète avec `build.sh`.** Elle prend du temps et occupe tout le
-processeur. Ensuite, il faudra lancer le jeu sur ce nouveau moteur pour le comparer à l'actuel.
+Les deux tarballs vont dans la release GitHub `blackwell-engine-1.0`, puis `app/build-app.sh` construit l'app qui
+les connaît.
 
-## Trouvé en route
+## Encore à faire
 
-- **Highball 0025** (« fermer des E/S asynchrones ne plante plus ») n'est appliqué qu'à moitié dans l'arbre
-  actuel : la partie test l'est, pas le correctif lui-même (`dlls/ntdll/threadpool.c`). Il est dans `series`, en
-  commentaire, à activer après un essai en jeu.
-- Les patches 0004, 0005 et 0009 contiennent des **diagnostics** (FHTRACE, rapport de fautes `fh6fault`, pile
-  `+seh`, texte des boîtes). Ils restent pour l'instant, parce que c'est avec eux que le jeu est vérifié. Attention
-  au 0005 : la protection du jeu réagit aux changements dans le chemin d'exception de `ntdll.dll`. Toute
-  modification doit être testée en jeu.
-- `make install` installe les polices de Wine depuis la source. Il n'y a donc plus besoin de copier celles de
-  CrossOver.
-
-## Ce qui reste pour que le moteur se passe de CrossOver.app
-
-1. **Bibliothèques d'exécution** : FreeType, GnuTLS (et ses dépendances) et MoltenVK en x86_64. Aujourd'hui,
-   elles viennent de `CrossOver.app/Contents/SharedSupport/CrossOver/lib64`. Il faut les construire ou les prendre
-   chez Homebrew sur un Mac Intel (une CI `macos-15-intel`, comme Highball), puis les ranger dans le moteur.
-2. **Les moitiés d3d12** (`lib64/apple_gptk/wine`) : elles viennent aussi de CrossOver. Il faut faire marcher
-   celles du Game Porting Toolkit 4 avec ce moteur. Highball y arrive sur la même source CrossOver 26.3.
-3. **D3DMetal** : jamais dans le moteur. L'app MetalHorizon fera accepter la licence d'Apple, puis l'importera.
-4. **CI** : un workflow GitHub Actions qui lance `build.sh` et publie le tarball en Release.
-
-## Mettre à jour la série après un nouveau correctif
-
-Corrige dans l'arbre de travail comme d'habitude, puis :
-
-```sh
-python3 engine/make-series.py <source d'origine extraite>/sources/wine "$W/crossover-source/sources/wine"
-bash engine/verify-series.sh "$W/crossover-source/sources/wine" --tarball "$W/crossover-sources.tar.gz"
-```
-
-Un nouveau fichier modifié doit être rangé dans un groupe de `make-series.py` (liste `GROUPS`).
+- **Highball 0025** (« fermer des E/S asynchrones ne plante plus ») n'est appliqué qu'à moitié dans l'arbre de
+  travail. Il est dans `series` en commentaire, à activer après un essai en jeu.
+- Les patches 0004, 0005 et 0009 contiennent des **diagnostics** (FHTRACE, `fh6fault`, pile `+seh`, texte des boîtes).
+  Attention au 0005 : la protection du jeu réagit aux changements dans le chemin d'exception de `ntdll.dll`.
+- Les **shaders de remplacement** (traces de pneus, 8 pipelines) se construisent à partir des shaders du jeu
+  (`tools/mac_shader_fixes.sh`) et ne sont pas distribués.
+- Une **CI** GitHub Actions qui refait `build.sh` et `package.sh` à chaque version.
