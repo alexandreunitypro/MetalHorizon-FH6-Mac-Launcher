@@ -19,7 +19,9 @@
 // From then on each sampled draw of that pipeline is issued through the twins first, each in its own query, then as
 // the game recorded it, so the log says per draw where its pixels were lost. HB_TSSHIM_INSPECT_MAX (default 400)
 // caps how many pipelines get twins. Nothing is measured, and no twin made, until 2 s have passed without the game
-// creating a pipeline: the inspector stays out of the way while the game compiles its shaders. Pipelines with a geometry, hull or domain shader get none: Metal emulates those
+// creating a pipeline: the inspector stays out of the way while the game compiles its shaders. HB_TSSHIM_INSPECT_AFTER=<n>
+// also waits for n pipelines to exist (Forza Horizon 6 has about 16 900 once the world is loaded): with measuring in the
+// menus, its load into the world crashed in the driver four times in five. Pipelines with a geometry, hull or domain shader get none: Metal emulates those
 // stages, and in two runs out of three the twins of one (Forza Horizon 6's ForzaUIMaterialScreenShadow, VS+GS+PS) were
 // followed, when the game loaded the world and the driver recompiled its variants, by a crash inside AGXMetalG17X
 // (Metal4To3ConversionUtility::createFunction -> createLinkedFunctions -> libdispatch, a dispatch group at 0xd903). Pipelines are created one at a time while inspecting, so the numbers match
@@ -42,7 +44,7 @@ static volatile LONG64 last_pso_ms;
 unsigned inspect_next_id(void) { return (unsigned)InterlockedIncrement(&own_seq) - 1; }
 static BOOL quiet(LONG64 now) { return now - last_pso_ms >= 2000; }   // no pipeline created for 2 s
 static UINT64 t_start, period = 5000, window = 40;
-static LONG max_investigated = 400;
+static LONG max_investigated = 400, after_psos;
 static char watch[256];
 
 // ---- the log ------------------------------------------------------------------------------------
@@ -616,7 +618,7 @@ static void give_back(Chunk *c)
 static BOOL burst_now(void)
 {
     LONG64 now = (LONG64)GetTickCount64();
-    if (!quiet(now)) return FALSE;
+    if (!quiet(now) || nall < after_psos) return FALSE;
     if (now >= burst_next) { burst_next = now + (LONG64)period; burst_end = now + (LONG64)window; InterlockedIncrement(&n_bursts); }
     return now < burst_end;
 }
@@ -1164,6 +1166,7 @@ void inspect_init(void)
     if ((n = GetEnvironmentVariableA("HB_TSSHIM_INSPECT_WINDOW", v, sizeof v)) && n < sizeof v && atoi(v) > 0) window = (UINT64)atoi(v);
     if ((n = GetEnvironmentVariableA("HB_TSSHIM_INSPECT_MAX", v, sizeof v)) && n < sizeof v) max_investigated = atoi(v);
     inspect_serial = GetEnvironmentVariableA("HB_TSSHIM_INSPECT_SERIAL", v, sizeof v) == 1 && v[0] == '1';
+    if ((n = GetEnvironmentVariableA("HB_TSSHIM_INSPECT_AFTER", v, sizeof v)) && n < sizeof v) after_psos = atoi(v);
     if ((n = GetEnvironmentVariableA("HB_TSSHIM_INSPECT_WATCH", v, sizeof v)) && n < sizeof v) {
         size_t i; for (i = 0; v[i] && i + 1 < sizeof watch; i++) watch[i] = (char)tolower((unsigned char)v[i]);
         watch[i] = 0;
@@ -1171,8 +1174,8 @@ void inspect_init(void)
     CreateDirectoryA("C:\\highball", NULL); CreateDirectoryA("C:\\highball\\logs", NULL);
     snprintf(path, sizeof path, "C:\\highball\\logs\\inspect-%lu.log", (unsigned long)GetCurrentProcessId());
     if ((ilog = fopen(path, "w"))) setvbuf(ilog, NULL, _IOFBF, 1 << 16);
-    ilog_line("start period %llu window %llu max %ld serial %d watch %s", (unsigned long long)period, (unsigned long long)window, (long)max_investigated,
-              inspect_serial, watch[0] ? watch : "-");
+    ilog_line("start period %llu window %llu max %ld serial %d after %ld watch %s", (unsigned long long)period, (unsigned long long)window,
+              (long)max_investigated, inspect_serial, (long)after_psos, watch[0] ? watch : "-");
     ilog_flush();
 }
 // At exit the other threads are gone: a lock one of them held stays taken, so nothing is written then.
