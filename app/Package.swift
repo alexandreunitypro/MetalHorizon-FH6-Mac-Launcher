@@ -8,6 +8,7 @@ let package = Package(
         .executable(name: "MetalHorizon", targets: ["MetalHorizon"])
     ],
     targets: [
-        .executableTarget(name: "MetalHorizon")
+        .executableTarget(name: "MetalHorizon"),
+        .testTarget(name: "MetalHorizonTests", dependencies: ["MetalHorizon"])
     ]
 )

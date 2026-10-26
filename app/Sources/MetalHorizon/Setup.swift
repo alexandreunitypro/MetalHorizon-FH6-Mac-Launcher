@@ -30,8 +30,10 @@ let logDirectory: URL = {
 }()
 
 /// ~/Library/Application Support/MetalHorizon: Blackwell Engine, D3DMetal and the DirectX 12 shim live here.
+/// MH_SUPPORT_DIR puts them elsewhere (the installer's tests use a throwaway folder).
 let supportDirectory: URL = {
-    let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/MetalHorizon")
+    let dir = ProcessInfo.processInfo.environment["MH_SUPPORT_DIR"].map { URL(fileURLWithPath: $0) }
+        ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/MetalHorizon")
     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     return dir
 }()
