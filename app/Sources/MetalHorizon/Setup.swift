@@ -1,9 +1,9 @@
 import Foundation
 
-// What the app and its MCP server share: the settings and the checks that say whether Play can work.
+// What the app and its MCP server share: the settings, where MetalHorizon installs its components, and the checks
+// that say whether Play can work. Nothing here comes from CrossOver.app.
 
 let appBundleID = "io.github.alexandreunitypro.metalhorizon"
-let crossoverRoot = "/Applications/CrossOver.app/Contents/SharedSupport/CrossOver"
 let storeProductID = "9nr1r1xwlcnb"   // Forza Horizon 6, Xbox / Microsoft Store edition
 
 enum SettingKey {
@@ -11,6 +11,7 @@ enum SettingKey {
     static let engineDirectory = "metalhorizon.engineDirectory"
     static let d3dmetalDirectory = "metalhorizon.d3dmetalDirectory"
     static let metalHUD = "metalhorizon.metalHUD"
+    static let appleLicenseAccepted = "metalhorizon.appleLicenseAccepted"   // the D3DMetal version accepted
 }
 
 /// The app's settings. Run from a development build (no bundle identifier), the same domain is used by name.
@@ -28,6 +29,18 @@ let logDirectory: URL = {
     return dir
 }()
 
+/// ~/Library/Application Support/MetalHorizon: Blackwell Engine, D3DMetal and the DirectX 12 shim live here.
+let supportDirectory: URL = {
+    let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/MetalHorizon")
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    return dir
+}()
+let installedEngineDirectory = supportDirectory.appendingPathComponent("Blackwell Engine").path
+let installedD3DMetalDirectory = supportDirectory.appendingPathComponent("D3DMetal").path
+/// Highball's shim in front of Apple's d3d12: d3d12.dll (the shim), apd12.dll (Apple's d3d12.dll, export renamed on
+/// this Mac) and apd12.so (a link to Apple's d3d12.so, so it is the same image as dxgi.so and d3d12core.so).
+let shimDirectory = supportDirectory.appendingPathComponent("Shim/wine").path
+
 /// One line of the setup: whether it is usable, what was found, and what to do if it is not.
 struct Check {
     var ok: Bool
@@ -37,26 +50,22 @@ struct Check {
 
 struct Setup {
     var gameDirectory = ""
-    var engineDirectory = ""
-    var d3dmetalDirectory = ""
+    var engineDirectory = ""      // empty: the installed Blackwell Engine
+    var d3dmetalDirectory = ""    // empty: the installed D3DMetal
     var metalHUD = true
 
     static func load() -> Setup {
         let defaults = settingsStore()
-        // Settings of the Blackwell Launcher prototype, picked up once.
-        let previous = UserDefaults(suiteName: "com.blackwell.launcher")
         var setup = Setup()
-        setup.gameDirectory = defaults.string(forKey: SettingKey.gameDirectory)
-            ?? previous?.string(forKey: "blackwell.installDirectory") ?? ""
-        if let engine = defaults.string(forKey: SettingKey.engineDirectory) {
-            setup.engineDirectory = engine
-        } else if let wine = previous?.string(forKey: "blackwell.winePath") {
-            setup.engineDirectory = URL(fileURLWithPath: wine).deletingLastPathComponent().deletingLastPathComponent().path
-        }
+        setup.gameDirectory = defaults.string(forKey: SettingKey.gameDirectory) ?? expandTilde("~/FH6")
+        setup.engineDirectory = defaults.string(forKey: SettingKey.engineDirectory) ?? ""
         setup.d3dmetalDirectory = defaults.string(forKey: SettingKey.d3dmetalDirectory) ?? ""
         setup.metalHUD = defaults.object(forKey: SettingKey.metalHUD) as? Bool ?? true
         return setup
     }
+
+    var engine: String { engineDirectory.isEmpty ? installedEngineDirectory : engineDirectory }
+    var d3dmetal: String { d3dmetalDirectory.isEmpty ? installedD3DMetalDirectory : d3dmetalDirectory }
 
     /// The engine folder from whatever was picked: the folder itself, its bin/ or bin/wine.
     static func normalizeEngine(_ path: String) -> String {
@@ -66,11 +75,11 @@ struct Setup {
         return p
     }
 
-    /// The folder that holds libd3dshared.dylib, from the toolkit's root, its redist/ or the folder itself.
+    /// The folder that holds external/ and wine/ (Apple's redist/lib), from the toolkit's root or redist/.
     static func normalizeD3DMetal(_ path: String) -> String {
         let p = expandTilde(path)
-        let candidates = [p, p + "/redist/lib/external", p + "/lib/external", p + "/external"]
-        return candidates.first { fileExists($0 + "/libd3dshared.dylib") } ?? p
+        let candidates = [p, p + "/redist/lib", p + "/lib"]
+        return candidates.first { fileExists($0 + "/external/libd3dshared.dylib") } ?? p
     }
 
     var gameCheck: Check {
@@ -88,55 +97,68 @@ struct Setup {
                      fix: "Sign in with Microsoft, then press Download from Xbox (about 160 GB).")
     }
 
+    var engineVersion: String {
+        guard let data = FileManager.default.contents(atPath: engine + "/metalhorizon.json"),
+              let info = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return "" }
+        return info["version"] as? String ?? ""
+    }
+
     var engineCheck: Check {
-        guard !engineDirectory.isEmpty else {
-            return Check(ok: false, text: "Choose the MetalHorizon Wine engine folder",
-                         fix: "Pick the folder that contains bin/wine (built with engine/build.sh). find_engines lists candidates.")
+        let installNow = "MetalHorizon installs Blackwell Engine by itself; click Install if it did not start."
+        guard fileExists(engine + "/bin/wine") else {
+            return Check(ok: false, text: engineDirectory.isEmpty ? "Not installed yet" : engine + " · no bin/wine here", fix: installNow)
         }
-        guard fileExists(engineDirectory + "/bin/wine") else {
-            return Check(ok: false, text: engineDirectory + " · no bin/wine here", fix: "Pick the engine folder itself, the one with bin/wine.")
+        if !fileExists(engine + "/lib/wine/x86_64-windows/xgameruntime.dll") {
+            return Check(ok: false, text: engine + " · no Xbox runtime: not Blackwell Engine", fix: installNow)
         }
-        if !fileExists(engineDirectory + "/lib/wine/x86_64-windows/xgameruntime.dll") {
-            return Check(ok: false, text: engineDirectory + " · no xgameruntime.dll: not a MetalHorizon engine",
-                         fix: "This Wine lacks the Xbox runtime. Use the engine built from engine/ in the repository.")
+        if !fileExists(engine + "/lib/libgnutls.30.dylib") || !fileExists(engine + "/lib/libfreetype.6.dylib") {
+            return Check(ok: false, text: engine + " · its GnuTLS and FreeType are missing",
+                         fix: "This engine still expects CrossOver.app's libraries. Use the installed Blackwell Engine (clear the engine setting).")
         }
-        if !fileExists(engineDirectory + "/renderers/d3dmetal-tsshim-hb/wine/x86_64-windows/d3d12.dll") {
-            return Check(ok: true, text: engineDirectory + " · no DirectX 12 shim: the game will report FH205/FH206",
-                         fix: "Build Highball's shim into the engine with tools/mac_setup_tsshim.sh.")
-        }
-        return Check(ok: true, text: engineDirectory)
+        let version = engineVersion
+        return Check(ok: true, text: "Blackwell Engine \(version.isEmpty ? "" : version + " ")· \(engine)")
     }
 
     var d3dmetalVersion: String {
-        let plist = d3dmetalDirectory + "/D3DMetal.framework/Versions/A/Resources/Info.plist"
+        let plist = d3dmetal + "/external/D3DMetal.framework/Versions/A/Resources/Info.plist"
         return (NSDictionary(contentsOfFile: plist)?["CFBundleShortVersionString"] as? String) ?? ""
     }
 
     var d3dmetalCheck: Check {
-        let getIt = "Download Apple's Game Porting Toolkit 4 (developer.apple.com, free Apple ID), mount it and pick it. find_d3dmetal lists copies on this Mac."
-        guard !d3dmetalDirectory.isEmpty else { return Check(ok: false, text: "Choose Apple's Game Porting Toolkit 4", fix: getIt) }
-        guard fileExists(d3dmetalDirectory + "/libd3dshared.dylib") else {
-            return Check(ok: false, text: d3dmetalDirectory + " · no D3DMetal here", fix: getIt)
+        let getIt = "Click Install: MetalHorizon downloads Apple's D3DMetal 4 once you accept Apple's license."
+        guard fileExists(d3dmetal + "/external/libd3dshared.dylib"), fileExists(d3dmetal + "/wine/x86_64-windows/d3d12.dll") else {
+            return Check(ok: false, text: d3dmetalDirectory.isEmpty ? "Not installed yet" : d3dmetal + " · not Apple's redist/lib folder", fix: getIt)
         }
         let version = d3dmetalVersion
         guard version.hasPrefix("4.") else {
             return Check(ok: false, text: "D3DMetal \(version.isEmpty ? "?" : version): version 4 is needed",
                          fix: "D3DMetal 3 stops at shader model 6.6 and FH6 needs more. " + getIt)
         }
-        return Check(ok: true, text: "D3DMetal \(version) · \(d3dmetalDirectory)")
+        return Check(ok: true, text: "D3DMetal \(version) · Apple Game Porting Toolkit")
     }
 
-    var crossoverCheck: Check {
-        fileExists(crossoverRoot + "/lib64/apple_gptk/wine")
-            ? Check(ok: true, text: "CrossOver.app found")
-            : Check(ok: false, text: "Install CrossOver.app: its d3d12 bridge and libraries are still needed",
-                    fix: "Install CrossOver (codeweavers.com; the trial works). MetalHorizon only uses its d3d12 bridge and libraries for now.")
+    var shimReady: Bool {
+        ["/x86_64-windows/d3d12.dll", "/x86_64-windows/apd12.dll", "/x86_64-unix/apd12.so"].allSatisfy { fileExists(shimDirectory + $0) }
     }
 
-    var readyToPlay: Bool { gameCheck.ok && engineCheck.ok && d3dmetalCheck.ok && crossoverCheck.ok }
+    var readyToPlay: Bool { gameCheck.ok && engineCheck.ok && d3dmetalCheck.ok && shimReady }
 
     /// The prefix the working setup already has, else MetalHorizon's own (as in metalhorizon-play.sh).
     var prefix: String {
         fileExists(gameDirectory + "/.blackwell-wine") ? gameDirectory + "/.blackwell-wine" : gameDirectory + "/.metalhorizon-wine"
+    }
+
+    /// What metalhorizon-play.sh reads (the MCP server's show_play_environment passes the same).
+    func playEnvironment(resources: URL) -> [String: String] {
+        [
+            "MH_ENGINE": engine,
+            "MH_D3DMETAL": d3dmetal,
+            "MH_SHIM": shimDirectory,
+            "MH_GAME": gameDirectory,
+            "MH_XODUS_CLI": resources.appendingPathComponent("xodus-cli").path,
+            "MH_XODUS_SERVICE": resources.appendingPathComponent("xodus-service").path,
+            "MH_HUD": metalHUD ? "1" : "0",
+            "MH_LOGS": logDirectory.path
+        ]
     }
 }

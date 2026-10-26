@@ -24,6 +24,8 @@ DIST="$PWD/dist"; APP="$DIST/MetalHorizon.app"; RES="$APP/Contents/Resources"
 rm -rf "$DIST"; mkdir -p "$APP/Contents/MacOS" "$RES"
 cp "$BIN" "$APP/Contents/MacOS/MetalHorizon"
 cp Resources/metalhorizon-play.sh "$RES/"
+[ -f components.json ] || { echo "STOP: no app/components.json (bash app/update-components.sh)"; exit 1; }
+cp components.json "$RES/components.json"
 cp "$XODUS_CLI" "$RES/xodus-cli"; cp "$XODUS_SERVICE" "$RES/xodus-service"
 chmod 755 "$RES/xodus-cli" "$RES/xodus-service" "$RES/metalhorizon-play.sh"
 cat > "$APP/Contents/Info.plist" <<PLIST

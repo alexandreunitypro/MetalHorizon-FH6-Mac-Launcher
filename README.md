@@ -1,7 +1,7 @@
 # MetalHorizon
 
 **Run your own Xbox / Microsoft Store copy of Forza Horizon 6 on an Apple Silicon Mac.**
-Wine + xodus + D3DMetal, open source, no DRM bypass.
+Blackwell Engine (Wine) + xodus + Apple's D3DMetal, open source, no CrossOver, no DRM bypass.
 
 > **Developer preview.** This is not a one-click launcher yet: the scripts in `tools/` still use the author's
 > paths. If you just want to play today and own the **Steam** edition, use
@@ -41,7 +41,8 @@ Known issue: leave the in-game ray tracing options alone; changing them has cras
 - **Your Microsoft password never goes through this project.** You sign in on Microsoft's own page with a code;
   `xodus-service` keeps the account in the macOS Keychain.
 - Like Highball's recipe, the game is shown an NVIDIA GPU ID (RTX 4070) so its hardware check (FH205/FH206) passes.
-- No Microsoft, Apple or CodeWeavers binary is in this repository. You bring CrossOver and D3DMetal yourself.
+- Nothing from CrossOver.app is used. Apple's D3DMetal is downloaded by the app, unmodified, only after you accept
+  Apple's licence (which allows it to be shared separately for non-commercial use).
 
 This is unofficial software. Nobody can promise Microsoft will never act on an account used this way, especially
 online. Use it at your own risk.
@@ -51,17 +52,18 @@ online. Use it at your own risk.
 - Apple Silicon Mac, **macOS 27** or later. Memory use is high; only 48 GB has been tested so far.
 - About 160 GB free, outside iCloud-synced folders (the Desktop is a bad place for the game).
 - Forza Horizon 6, Xbox / Microsoft Store edition, on your Microsoft account. Game Pass is untested.
-- [CrossOver](https://www.codeweavers.com/crossover) installed (its D3DMetal bridge, fonts and FreeType are used).
-- D3DMetal 4.0 beta 3, from Apple's Game Porting Toolkit 4 beta (Apple developer download).
+- That's all. The MetalHorizon app downloads **Blackwell Engine** and **D3DMetal 4** by itself, then the game from the
+  Xbox servers. No CrossOver, no manual download.
 
 ## How it works
 
 ```
 forzahorizon6.exe          (decrypted in memory by xodus, never written back)
-  └─ Wine 11               CrossOver 26.3 sources + Ferestre + Highball + this repo's patches
+  └─ Blackwell Engine      Wine 11 from CrossOver 26.3's LGPL sources + Ferestre + Highball + this repo's patches,
+      │                    with its own GnuTLS, FreeType and MoltenVK (engine/)
       ├─ xgameruntime      Xbox layer: tokens from xodus-service, PlayFab cloud saves
       ├─ d3d12.dll shim    Highball's shim + this repo's shader fixes and inspector
-      │   └─ D3DMetal 4    DirectX 12 → Metal (Apple)
+      │   └─ D3DMetal 4    DirectX 12 → Metal (Apple's Game Porting Toolkit redist, unmodified)
       └─ Core Audio        surround mixed down for the Mac's speakers
 ```
 
@@ -127,9 +129,8 @@ code during online play.
    compatibility layer.
 2. Black foliage: a per-pipeline depth fix, chosen from measurements.
 3. Crashes: map loading, online sessions.
-4. A prebuilt engine with every patch, rebuilt from pinned sources by one script (no CrossOver files in it).
-5. The **MetalHorizon app**, signed and notarized: sign in with your Microsoft account, ownership check,
-   download from the official Xbox servers, automatic setup, then Play.
+4. ~~A prebuilt engine without CrossOver~~: done, **Blackwell Engine** ([`engine/`](engine/README.md)).
+5. The **MetalHorizon app** installs everything by itself (done); next, signed and notarized.
 6. Other Xbox-edition games people ask for (Forza Horizon 5 and 4).
 
 ## Support the project

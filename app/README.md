@@ -31,7 +31,7 @@ Claude Desktop (*Settings › Developer › Edit Config*):
 
 | Tool | What it does |
 |---|---|
-| `check_setup` | Every item Play needs (game folder, engine, D3DMetal 4, CrossOver, Xbox account, xodus-service, Rosetta, macOS, memory, disk) with a fix for each problem |
+| `check_setup` | Every item Play needs (game folder, Blackwell Engine, D3DMetal 4, DirectX 12 shim, Xbox account, xodus-service, Rosetta, macOS, memory, disk) with a fix for each problem |
 | `get_troubleshooting_guide` | Known messages (FH205, FHE21, "Installation path is too long", "Cloud save synchronization failed"…) and their fixes |
 | `list_logs`, `read_log` | MetalHorizon's logs and the crash reports of Wine, the game and xodus; crash reports are summarized |
 | `show_play_environment` | What Play would run, in dry-run mode |
@@ -45,13 +45,21 @@ Prompts: `diagnose` and `setup_assistant`. The server sends the assistant its in
 What it never does: read the Keychain secrets (only checks that the Xbox session exists), show tokens (logs come with
 tokens, e-mail addresses, XUIDs and gamertags removed), start the game or a download, or help with the game's protection.
 
-## What it still needs (prototype 0.1)
+## What it installs by itself
 
-- **The Wine engine** built from [`engine/`](../engine/). It is not downloadable yet.
-- **CrossOver.app** installed: its d3d12 bridge and x86_64 libraries are still used, as in `jouer.sh`.
-- **D3DMetal 4** from Apple's Game Porting Toolkit 4: pick the mounted toolkit or its `redist/lib/external` folder.
-  It is Apple's and is never shipped with MetalHorizon.
-- A game folder with a short path, such as `~/FH6`, that is a real folder (not a link) and is not in iCloud Drive.
+Everything goes into `~/Library/Application Support/MetalHorizon/`, from the GitHub release listed in
+[`components.json`](components.json) (SHA-256 checked):
+
+- **Blackwell Engine**: the Wine engine from [`engine/`](../engine/README.md), with its own GnuTLS, FreeType and MoltenVK.
+- **D3DMetal 4**: Apple's Game Porting Toolkit `redist/lib`, unmodified. The app shows Apple's licence first and
+  installs nothing if it is declined.
+- **The DirectX 12 shim**: Highball's shim (in the engine) in front of a copy of Apple's `d3d12.dll` whose export name
+  the app changes to `apd12.dll` on this Mac, as Highball does ([`PEFile.swift`](Sources/MetalHorizon/PEFile.swift)).
+
+No CrossOver.app. The game itself still comes from **Download from Xbox**. A game folder with a short path, such as
+`~/FH6`, that is a real folder (not a link) and is not in iCloud Drive.
+
+`MH_COMPONENTS_DIR=<folder>` makes the app take the tarballs from a local folder instead of GitHub (tests, offline).
 
 ## Build
 
@@ -59,7 +67,8 @@ tokens, e-mail addresses, XUIDs and gamertags removed), start the game or a down
 bash app/build-app.sh 0.1.0
 ```
 
-Output in `app/dist/`: `MetalHorizon.app`, `MetalHorizon-0.1.0.zip`, `xodus-source-0.1.0.tar.gz` (the GPL-3.0 source of the
+`app/update-components.sh` first writes `components.json` from the release's tarballs. Output in `app/dist/`:
+`MetalHorizon.app`, `MetalHorizon-<version>.zip`, `xodus-source-0.1.0.tar.gz` (the GPL-3.0 source of the
 two bundled xodus binaries) and `SHA256SUMS`. The script stops if a D3DMetal, d3d12 or CrossOver file ends up in the app.
 The app is signed ad hoc, not notarized: macOS asks for confirmation the first time.
 

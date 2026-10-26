@@ -119,7 +119,9 @@ enum MCPServer {
 
     static let instructions = """
     MetalHorizon runs the user's own Xbox / Microsoft Store copy of Forza Horizon 6 on an Apple silicon Mac: Wine \
-    (the MetalHorizon engine) + xodus (Xbox sign-in, download, licence) + Apple's D3DMetal 4 + CrossOver.app's d3d12 bridge. \
+    (Blackwell Engine) + xodus (Xbox sign-in, download, licence) + Apple's D3DMetal 4 behind Highball's DirectX 12 shim. \
+    The app downloads and installs Blackwell Engine and D3DMetal by itself (D3DMetal after the user accepts Apple's licence); \
+    nothing comes from CrossOver.app. \
     You help the user set it up and debug it.
 
     How to help:
@@ -145,7 +147,7 @@ enum MCPServer {
 
     private static let tools: [Tool] = [
         Tool(name: "check_setup", title: "Check the setup",
-             description: "Everything Play needs, item by item (game folder, Wine engine, D3DMetal 4, CrossOver, Xbox account, xodus-service, Rosetta, macOS, memory, disk), with a fix for each problem. Start here.",
+             description: "Everything Play needs, item by item (game folder, Blackwell Engine, D3DMetal 4, DirectX 12 shim, Xbox account, xodus-service, Rosetta, macOS, memory, disk), with a fix for each problem. Start here.",
              handler: { _ in checkSetup() }),
         Tool(name: "get_troubleshooting_guide", title: "Troubleshooting guide",
              description: "Known messages and symptoms of Forza Horizon 6 under MetalHorizon (FH205, FHE21, 'Installation path is too long', 'Cloud save synchronization failed', no engine sound, stutter...) with their causes and fixes.",
@@ -170,7 +172,7 @@ enum MCPServer {
              description: "Looks on this Mac for Apple's D3DMetal (mounted Game Porting Toolkit, Downloads, Applications) and gives each copy's version; the game needs version 4.",
              handler: { _ in findD3DMetal() }),
         Tool(name: "set_setting", title: "Change a setting",
-             description: "Sets one of MetalHorizon's settings after checking the value: gameDirectory, engineDirectory, d3dmetalDirectory (folders) or metalHUD (true/false). Ask the user first. MetalHorizon must be reopened to show the change.",
+             description: "Sets one of MetalHorizon's settings after checking the value: gameDirectory, engineDirectory, d3dmetalDirectory (folders; \"default\" goes back to the installed component) or metalHUD (true/false). Ask the user first. MetalHorizon must be reopened to show the change.",
              properties: [
                 "key": ["type": "string", "enum": ["gameDirectory", "engineDirectory", "d3dmetalDirectory", "metalHUD"]],
                 "value": ["type": "string", "description": "A folder path (~ allowed) or true/false for metalHUD"]
@@ -191,9 +193,10 @@ enum MCPServer {
         }
         var checks = [
             row("game folder", setup.gameCheck),
-            row("Wine engine", setup.engineCheck),
+            row("Blackwell Engine", setup.engineCheck),
             row("D3DMetal 4", setup.d3dmetalCheck),
-            row("CrossOver.app", setup.crossoverCheck)
+            row("DirectX 12 shim", setup.shimReady ? Check(ok: true, text: "assembled in " + shimDirectory)
+                : Check(ok: false, text: "not assembled yet", fix: "The app assembles it once Blackwell Engine and D3DMetal are installed: open MetalHorizon."))
         ]
         let saved = xboxAccountSaved()
         checks.append(row("Xbox account", saved ? Check(ok: true, text: "saved in the Keychain")
@@ -233,8 +236,11 @@ enum MCPServer {
             "warnings": warnings,
             "xodus_service": ["running": service.running, "socket": xodusRuntimeDir + "/xodus.sock"],
             "running_processes": runningProcesses(),
-            "settings": ["gameDirectory": redact(setup.gameDirectory), "engineDirectory": redact(setup.engineDirectory),
-                         "d3dmetalDirectory": redact(setup.d3dmetalDirectory), "metalHUD": setup.metalHUD],
+            "settings": ["gameDirectory": redact(setup.gameDirectory),
+                         "engineDirectory": setup.engineDirectory.isEmpty ? "(installed Blackwell Engine)" : redact(setup.engineDirectory),
+                         "d3dmetalDirectory": setup.d3dmetalDirectory.isEmpty ? "(installed D3DMetal)" : redact(setup.d3dmetalDirectory),
+                         "metalHUD": setup.metalHUD],
+            "components": Component.all().map { ["name": $0.name, "version": $0.version, "installed": $0.installedVersion ?? "no"] },
             "system": ["model": sysctlString("hw.model"), "chip": sysctlString("machdep.cpu.brand_string"), "memory_gb": memoryGB]
         ]
         return json(result)
@@ -330,8 +336,8 @@ enum MCPServer {
     private static func findEngines() -> String {
         var servers = shell("/usr/bin/mdfind", ["kMDItemFSName == 'wineserver'"], timeout: 15).1
             .split(separator: "\n").map(String.init)
-        let current = Setup.load().engineDirectory
-        for dir in [current, home + "/Library/Application Support/MetalHorizon/engine", home + "/MetalHorizon-build/out/engine"] where !dir.isEmpty {
+        let current = Setup.load().engine
+        for dir in [current, installedEngineDirectory, home + "/BlackwellEngine-build/out/engine"] where !dir.isEmpty {
             servers.append(dir + "/bin/wineserver")
         }
         var seen = Set<String>()
@@ -342,11 +348,13 @@ enum MCPServer {
             let xbox = fileExists(engine + "/lib/wine/x86_64-windows/xgameruntime.dll")
             let shim = fileExists(engine + "/renderers/d3dmetal-tsshim-hb/wine/x86_64-windows/d3d12.dll")
             let crossover = engine.contains("CrossOver.app")
-            found.append(["path": redact(engine), "xbox_runtime": xbox, "dx12_shim": shim, "current": engine == current,
-                          "suitable": xbox && !crossover,
+            let ownLibraries = fileExists(engine + "/lib/libgnutls.30.dylib") && fileExists(engine + "/lib/libfreetype.6.dylib")
+            found.append(["path": redact(engine), "xbox_runtime": xbox, "dx12_shim": shim, "own_libraries": ownLibraries,
+                          "current": engine == current, "suitable": xbox && ownLibraries && !crossover,
                           "note": crossover ? "CrossOver's own Wine: no Xbox runtime, cannot run the Store edition"
-                                : (!xbox ? "no xgameruntime.dll: not a MetalHorizon engine"
-                                : (shim ? "ready" : "works, but without the shim the game reports FH205/FH206"))])
+                                : (!xbox ? "no xgameruntime.dll: not Blackwell Engine"
+                                : (!ownLibraries ? "an older engine that needs CrossOver.app's GnuTLS and FreeType"
+                                : (shim ? "ready" : "works, but without the shim the game reports FH205/FH206")))])
             if found.count == 20 { break }
         }
         return json(["engines": found,
@@ -362,22 +370,25 @@ enum MCPServer {
         if let volumes = try? FileManager.default.contentsOfDirectory(atPath: "/Volumes") {
             libraries += volumes.map { "/Volumes/\($0)/redist/lib/external/libd3dshared.dylib" }
         }
-        let current = Setup.load().d3dmetalDirectory
-        if !current.isEmpty { libraries.append(current + "/libd3dshared.dylib") }
+        let current = Setup.load().d3dmetal
+        libraries.append(current + "/external/libd3dshared.dylib")
         var seen = Set<String>()
         var found: [[String: Any]] = []
         for library in libraries where library.hasSuffix("/libd3dshared.dylib") && fileExists(library) {
-            let dir = String(library.dropLast("/libd3dshared.dylib".count))
+            // Apple's layout: <lib>/external/libd3dshared.dylib next to <lib>/wine (the d3d12 halves)
+            let dir = URL(fileURLWithPath: library).deletingLastPathComponent().deletingLastPathComponent().path
             guard seen.insert(dir).inserted else { continue }
             let setup = Setup(d3dmetalDirectory: dir)
             let version = setup.d3dmetalVersion
-            found.append(["path": redact(dir), "version": version.isEmpty ? "?" : version, "suitable": version.hasPrefix("4."),
-                          "current": dir == current, "inside_crossover": dir.contains("CrossOver.app")])
+            let halves = fileExists(dir + "/wine/x86_64-windows/d3d12.dll")
+            found.append(["path": redact(dir), "version": version.isEmpty ? "?" : version, "has_wine_halves": halves,
+                          "suitable": version.hasPrefix("4.") && halves, "current": dir == current,
+                          "inside_crossover": dir.contains("CrossOver.app")])
             if found.count == 20 { break }
         }
         return json(["d3dmetal": found,
                      "note": found.contains { $0["suitable"] as? Bool == true } ? "Pass a suitable path to set_setting d3dmetalDirectory."
-                        : "No D3DMetal 4 found. The user downloads Apple's Game Porting Toolkit 4 from developer.apple.com (free Apple ID), opens the .dmg, then picks it in MetalHorizon."])
+                        : "No D3DMetal 4 here. MetalHorizon downloads it by itself after the user accepts Apple's licence in the app (Install… on the D3DMetal line)."])
     }
 
     private static func setSetting(_ args: [String: Any]) throws -> String {
@@ -391,6 +402,10 @@ enum MCPServer {
             store.set(setup.metalHUD, forKey: SettingKey.metalHUD)
             return "metalHUD = \(setup.metalHUD). Reopen MetalHorizon to see it."
         case "gameDirectory", "engineDirectory", "d3dmetalDirectory":
+            if key != "gameDirectory", raw.isEmpty || raw.lowercased() == "default" {
+                store.removeObject(forKey: key == "engineDirectory" ? SettingKey.engineDirectory : SettingKey.d3dmetalDirectory)
+                return "\(key) reset to the component MetalHorizon installs. Reopen MetalHorizon to see it."
+            }
             var path = expandTilde(raw)
             var isDir: ObjCBool = false
             guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue else {
@@ -407,7 +422,9 @@ enum MCPServer {
                 store.set(path, forKey: SettingKey.engineDirectory)
             default:
                 path = Setup.normalizeD3DMetal(path); setup.d3dmetalDirectory = path; check = setup.d3dmetalCheck
-                guard fileExists(path + "/libd3dshared.dylib") else { throw ToolError(message: "No D3DMetal in \(path). Nothing changed.") }
+                guard fileExists(path + "/external/libd3dshared.dylib"), fileExists(path + "/wine/x86_64-windows/d3d12.dll") else {
+                    throw ToolError(message: "\(path) is not Apple's redist/lib folder (external/ and wine/). Nothing changed.")
+                }
                 store.set(path, forKey: SettingKey.d3dmetalDirectory)
             }
             store.synchronize()
@@ -544,7 +561,7 @@ enum MCPServer {
                description: "A step-by-step walk through the setup, from signing in to the first Play.",
                arguments: [],
                text: { _ in
-                   "Help me set up MetalHorizon from the start. Call check_setup, then take me through what is missing one item at a time: signing in with Microsoft, the game folder and the download, the Wine engine (find_engines), D3DMetal 4 (find_d3dmetal), CrossOver. Propose each setting and use set_setting only after I agree. Finish with show_play_environment, then tell me to click Play."
+                   "Help me set up MetalHorizon from the start. Call check_setup, then take me through what is missing one item at a time: signing in with Microsoft, the game folder and the download, Blackwell Engine and D3DMetal 4 (the app installs them; D3DMetal after Apple's licence is accepted). Propose each setting and use set_setting only after I agree. Finish with show_play_environment, then tell me to click Play."
                })
     ]
 
@@ -558,7 +575,10 @@ enum MCPServer {
 
     ## Before the game starts
     - Play is greyed out: one line of the Setup is red. check_setup says which and how to fix it.
-    - "STOP: ..." in the activity log: the Play script found a missing piece before starting (engine, D3DMetal 4, CrossOver.app, game folder). The message names it.
+    - Blackwell Engine or D3DMetal does not install: the app downloads them from the project's GitHub release. "The server answered 404": the release is not public yet; other errors: no internet, or not enough space in ~/Library/Application Support. "does not match its SHA-256": a damaged download, try Install again.
+    - D3DMetal says "Not installed yet" after Apple's licence was declined: click Install… on its line and accept the licence. MetalHorizon never installs it without that.
+    - "the DirectX 12 shim is not ready": the app assembles it after both components are installed; reopening the app does it.
+    - "STOP: ..." in the activity log: the Play script found a missing piece before starting (Blackwell Engine, D3DMetal 4, the DirectX 12 shim, the game folder). The message names it.
     - macOS says the app is from an unidentified developer: it is not notarized yet. Right-click MetalHorizon > Open > Open, once.
     - macOS asks to let xodus-service use the "Xodus Service" Keychain item: choose Always Allow (it holds the Xbox sign-in).
     - Download fails or stops: sign in first; the Microsoft account must own the Xbox / Microsoft Store edition (Game Pass is untested); about 160 GB free; not in iCloud Drive.

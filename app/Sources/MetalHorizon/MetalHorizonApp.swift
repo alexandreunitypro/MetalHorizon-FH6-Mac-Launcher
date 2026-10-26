@@ -54,7 +54,7 @@ struct MetalHorizonApp: App {
     }
 }
 
-enum Activity { case idle, signIn, download, game }
+enum Activity { case idle, signIn, install, download, game }
 
 @MainActor
 final class LauncherModel: ObservableObject {
@@ -74,6 +74,9 @@ final class LauncherModel: ObservableObject {
     @Published var status = "Ready."
     @Published var output = ""
     @Published var accountSaved = false
+    @Published var installFraction: Double?
+    @Published var licenseText: String?
+    private var licenseAnswer: CheckedContinuation<Bool, Never>?
 
     private var process: Process?
     private var runLogFile: URL?
@@ -117,6 +120,10 @@ final class LauncherModel: ObservableObject {
             }
         }
         refreshSavedAccountStatus()
+        // Blackwell Engine and D3DMetal install by themselves (D3DMetal after Apple's licence is accepted).
+        if ProcessInfo.processInfo.environment["MH_SNAPSHOT"] == nil {
+            Task { await self.installComponents() }
+        }
     }
 
     // MARK: - What is set up
@@ -127,7 +134,7 @@ final class LauncherModel: ObservableObject {
     }
     var isBusy: Bool { activity != .idle }
     var canDownload: Bool { !isBusy && !gameDirectory.isEmpty }
-    var canPlay: Bool { !isBusy && setup.readyToPlay }
+    var canPlay: Bool { !isBusy && setup.gameCheck.ok }   // missing components install on the way
 
     // MARK: - Folders
 
@@ -150,18 +157,49 @@ final class LauncherModel: ObservableObject {
         }
     }
 
-    func chooseEngine() {
-        if let url = pickFolder(title: "MetalHorizon Wine Engine",
-                                message: "The engine folder, the one that contains bin/wine (see engine/ in the repository).") {
-            engineDirectory = Setup.normalizeEngine(url.path)
+    // MARK: - Blackwell Engine and D3DMetal
+
+    /// Installs what is missing (Blackwell Engine, then D3DMetal once Apple's licence is accepted) and the shim.
+    func installComponents() async {
+        guard !isBusy else { return }
+        let missing = Component.all().filter { component in
+            !component.isInstalled && (component.id == "engine" ? engineDirectory.isEmpty : d3dmetalDirectory.isEmpty)
+        }
+        if missing.isEmpty && setup.shimReady { return }
+        activity = .install
+        defer { activity = .idle; installFraction = nil; objectWillChange.send() }
+        do {
+            for component in missing {
+                try await Installer.install(component, confirm: { [weak self] license in
+                    await self?.askLicense(license) ?? false
+                }, progress: { [weak self] fraction, text in
+                    Task { @MainActor in self?.installFraction = fraction; self?.status = text }
+                })
+            }
+            let current = setup
+            if fileExists(current.engine + "/renderers/tsshim/x86_64-windows/d3d12.dll"),
+               fileExists(current.d3dmetal + "/wine/x86_64-windows/d3d12.dll") {
+                try Installer.prepareShim(engine: current.engine, d3dmetal: current.d3dmetal)
+            }
+            status = setup.gameCheck.ok ? "Ready." : "Blackwell Engine and D3DMetal are installed. Download the game."
+        } catch {
+            status = "\(error)"
         }
     }
 
-    func chooseD3DMetal() {
-        if let url = pickFolder(title: "Apple's Game Porting Toolkit 4",
-                                message: "The mounted toolkit (Evaluation environment for Windows games 4.x), or its redist/lib/external folder.") {
-            d3dmetalDirectory = Setup.normalizeD3DMetal(url.path)
+    private func askLicense(_ file: URL) async -> Bool {
+        let text = (try? NSAttributedString(url: file, options: [:], documentAttributes: nil))?.string
+            ?? "Apple's licence could not be read (\(file.lastPathComponent))."
+        return await withCheckedContinuation { continuation in
+            licenseAnswer = continuation
+            licenseText = text
         }
+    }
+
+    func answerLicense(_ accepted: Bool) {
+        licenseText = nil
+        licenseAnswer?.resume(returning: accepted)
+        licenseAnswer = nil
     }
 
     // MARK: - Microsoft account
@@ -236,10 +274,22 @@ final class LauncherModel: ObservableObject {
     }
 
     func play() {
-        guard canPlay, let resources = Bundle.main.resourceURL else { return }
+        guard canPlay else { return }
+        if !setup.readyToPlay {
+            Task {
+                await installComponents()
+                if setup.readyToPlay { startGame() }
+            }
+            return
+        }
+        startGame()
+    }
+
+    private func startGame() {
+        guard let resources = Bundle.main.resourceURL else { return }
         run(executable: URL(fileURLWithPath: "/bin/bash"),
             arguments: [resources.appendingPathComponent("metalhorizon-play.sh").path],
-            environment: playEnvironment(resources: resources),
+            environment: setup.playEnvironment(resources: resources),
             activity: .game, statusText: "Playing. Quit from the game's menu; the cloud save uploads as it closes.",
             logName: "play") { code in
             code == 0 ? "Game closed." : "The game stopped (error \(code)). See the activity log."
@@ -250,12 +300,12 @@ final class LauncherModel: ObservableObject {
     func stop() {
         if activity == .game {
             let kill = Process()
-            kill.executableURL = URL(fileURLWithPath: engineDirectory + "/bin/wineserver")
+            kill.executableURL = URL(fileURLWithPath: setup.engine + "/bin/wineserver")
             kill.arguments = ["-k"]
             kill.environment = ProcessInfo.processInfo.environment.merging([
                 "WINEPREFIX": setup.prefix,
-                "CX_ROOT": engineDirectory,
-                "DYLD_LIBRARY_PATH": engineDirectory + "/lib:" + crossoverRoot + "/lib64"
+                "CX_ROOT": setup.engine,
+                "DYLD_LIBRARY_PATH": setup.engine + "/lib"
             ]) { _, new in new }
             try? kill.run()
             status = "Force-quitting the game…"
@@ -328,24 +378,6 @@ final class LauncherModel: ObservableObject {
 
     func revealLogs() { NSWorkspace.shared.open(logDirectory) }
 
-    private func playEnvironment(resources: URL) -> [String: String] {
-        setup.playEnvironment(resources: resources)
-    }
-}
-
-extension Setup {
-    /// What metalhorizon-play.sh reads (the MCP server's show_play_environment passes the same).
-    func playEnvironment(resources: URL) -> [String: String] {
-        [
-            "MH_ENGINE": engineDirectory,
-            "MH_D3DMETAL": d3dmetalDirectory,
-            "MH_GAME": gameDirectory,
-            "MH_XODUS_CLI": resources.appendingPathComponent("xodus-cli").path,
-            "MH_XODUS_SERVICE": resources.appendingPathComponent("xodus-service").path,
-            "MH_HUD": metalHUD ? "1" : "0",
-            "MH_LOGS": logDirectory.path
-        ]
-    }
 }
 
 // MARK: - Window
@@ -384,10 +416,11 @@ struct LauncherView: View {
 
             GroupBox(label: Text("Setup")) {
                 VStack(alignment: .leading, spacing: 8) {
-                    settingRow("Game folder:", model.setup.gameCheck, action: model.chooseGameDirectory)
-                    settingRow("Wine engine:", model.setup.engineCheck, action: model.chooseEngine)
-                    settingRow("D3DMetal 4:", model.setup.d3dmetalCheck, action: model.chooseD3DMetal)
-                    settingRow("CrossOver:", model.setup.crossoverCheck, action: nil)
+                    settingRow("Game folder:", model.setup.gameCheck, title: "Choose…", action: model.chooseGameDirectory)
+                    settingRow("Engine:", model.setup.engineCheck, title: "Install",
+                               action: model.setup.engineCheck.ok ? nil : { Task { await model.installComponents() } })
+                    settingRow("D3DMetal 4:", model.setup.d3dmetalCheck, title: "Install…",
+                               action: model.setup.d3dmetalCheck.ok ? nil : { Task { await model.installComponents() } })
                     HStack {
                         Spacer().frame(width: labelWidth + 8)
                         Toggle("Show the Metal performance HUD in the game", isOn: $model.metalHUD)
@@ -398,7 +431,11 @@ struct LauncherView: View {
             }
 
             HStack(spacing: 8) {
-                if model.isBusy { ProgressView().controlSize(.small) }
+                if model.activity == .install, let fraction = model.installFraction {
+                    ProgressView(value: fraction).frame(width: 120)
+                } else if model.isBusy {
+                    ProgressView().controlSize(.small)
+                }
                 Text(model.status)
                     .foregroundColor(.secondary)
                     .lineLimit(2)
@@ -417,7 +454,7 @@ struct LauncherView: View {
             GroupBox(label: Text("Activity")) {
                 ScrollView {
                     Text(model.output.isEmpty
-                         ? "Sign in, choose the game folder and download the game. Then choose the engine and D3DMetal 4, and click Play."
+                         ? "MetalHorizon installs Blackwell Engine and D3DMetal by itself. Sign in, download the game, then click Play."
                          : model.output)
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundColor(model.output.isEmpty ? .secondary : .primary)
@@ -439,11 +476,14 @@ struct LauncherView: View {
         }
         .padding(20)
         .sheet(isPresented: $showAssistant) { AssistantSheet() }
+        .sheet(isPresented: Binding(get: { model.licenseText != nil }, set: { if !$0 { model.answerLicense(false) } })) {
+            LicenseSheet(text: model.licenseText ?? "", answer: model.answerLicense)
+        }
     }
 
     private let labelWidth: CGFloat = 92
 
-    private func settingRow(_ label: String, _ check: Check, action: (() -> Void)?) -> some View {
+    private func settingRow(_ label: String, _ check: Check, title: String, action: (() -> Void)?) -> some View {
         HStack(spacing: 8) {
             Text(label)
                 .frame(width: labelWidth, alignment: .trailing)
@@ -454,10 +494,43 @@ struct LauncherView: View {
                 .help(check.fix ?? check.text)
             Spacer(minLength: 8)
             if let action {
-                Button("Choose…", action: action)
+                Button(title, action: action)
                     .disabled(model.isBusy)
             }
         }
+    }
+}
+
+/// Apple's licence for D3DMetal, shown before it is installed. Declining installs nothing.
+struct LicenseSheet: View {
+    var text: String
+    var answer: (Bool) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Apple's Licence for D3DMetal")
+                .font(.headline)
+            Text("Forza Horizon 6 draws through Apple's D3DMetal (Game Porting Toolkit). Apple lets it be shared separately for free, non-commercial use. MetalHorizon installs it, unmodified, only if you accept Apple's licence:")
+                .fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                Text(text)
+                    .font(.system(size: 11))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+                    .padding(6)
+            }
+            .frame(height: 300)
+            .background(Color(nsColor: .textBackgroundColor))
+            .border(Color(nsColor: .separatorColor))
+            HStack {
+                Spacer()
+                Button("Decline") { answer(false) }
+                Button("Accept") { answer(true) }
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 600)
     }
 }
 
