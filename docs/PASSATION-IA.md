@@ -827,6 +827,10 @@ fait d'ordinaire du réseau. Hypothèse retenue : la création des pipelines un 
 D3DMetal) ralentit le chargement et fait compiler des shaders par des fils qui n'en compilent pas d'habitude. Désormais, par défaut,
 l'inspecteur ne sérialise plus (`HB_TSSHIM_INSPECT_SERIAL=1` pour l'ancien mode ; numéros propres sinon, le rapport ne relie plus les
 « no-op » aux pipelines) et ne mesure ni ne fait de jumeaux tant que le jeu a créé un pipeline dans les 2 dernières secondes.
+**Revenu le 26 octobre 15 h 12 sans sérialisation ni jumeau** (4 plantages sur 5 chargements avec l'inspecteur ; 0 sur 4 sans lui depuis
+que le rapport `fh6fault` existe). Restent : les requêtes d'occlusion faites dans les menus avant le chargement, et le travail de
+l'inspecteur à chaque création (copie, journal). Essai suivant : `HB_TSSHIM_INSPECT_AFTER=16500` (aucune mesure avant 16 500 pipelines,
+la carte chargée en compte ~16 900) : si ça plante encore, les requêtes ne sont pas en cause.
 **Plantage « exécution de 0x1 » (25 octobre, trace `fh6fault`)** : deux fils sur **un même objet libéré**. Fil principal : faute en
 `exe+3217541` en copiant un `std::function` d'un objet en `0x4cd233a80` (pointeur lu = 1). Fil de pool : `invoke_async_completion`
 (`xgameruntime`, `xthreading.c:1249`) appelle la routine de fin d'un `XAsyncBlock` en `0x4cd233a90` (dans le même objet), routine = 1.
@@ -921,3 +925,30 @@ cd ~/FORZA-LAUNCHER-FOR-MAC-BLACKWELL-PROJECT && git log --oneline -3 \
 - Le jeton GitHub collé par erreur au début n'a pas été conservé ; l'utilisateur a été invité à le révoquer.
 - Les logs (`out/`) restent sur le Mac de l'utilisateur et **ne sont pas** dans le dépôt (ils contiennent des
   chemins personnels).
+
+---
+
+## 13. Blackwell Engine : le jeu sans CrossOver.app (26 octobre 2026)
+
+**Prouvé** : le jeu tourne sur **Blackwell Engine** (moteur reconstruit par `engine/build.sh`) + le `redist/lib` du
+Game Porting Toolkit 4.0b3 d'Apple + le shim Highball, **sans aucun fichier de CrossOver.app** (`vmmap` du processus du
+jeu : 0 chemin CrossOver). Essai tracé : `LoginWithXbox` 200, `GameSave/ListManifests` 200, `gameservices.fh6.forzamotorsport.net`
+200 ; il a fini sur le plantage connu `gs:[0xe0]` (voucher libdispatch) au chargement de la carte, favorisé par les traces.
+Essai sans traces (`WINEDEBUG=-all`, comme Play) : plus de 10 minutes de jeu, 6,9 Go, sans plantage.
+
+- **La vraie cause de « GPTK4 ne marche pas avec ce Wine »** (phase 5) : dans le kit d'Apple, `wine/x86_64-unix/*.so`
+  (`d3d12.so`, `dxgi.so`, `d3d12core.so`…) sont des **liens** vers `external/libd3dshared.dylib`. L'ancien moteur en avait
+  des **copies** : dyld chargeait plusieurs images séparées, et seule celle de `d3d12.so` recevait la table de Wine
+  (`Win32DispatchInit`, appelée par le `d3d12.dll` PE via l'unix call n° 1). `WineMonitor::Init` tournait dans une autre
+  copie : appel à l'adresse 0. Avec les liens (et `apd12.so` lien vers `d3d12.so`), tout marche.
+- Le shim charge le vrai `d3d12.dll` d'Apple sous le nom `apd12.dll` : la copie doit avoir son **nom d'export** changé
+  (sinon Wine rend le shim et `d3d12=0`). L'app le fait sur le Mac de l'utilisateur (`app/Sources/MetalHorizon/PEFile.swift`),
+  comme Highball : on ne distribue jamais de fichier Apple modifié.
+- GnuTLS (Nettle intégré, ne dépend que de GMP), GMP, FreeType, MoltenVK : construits en x86_64 par `engine/build-deps.sh`
+  et rangés dans `lib/` du moteur (`@loader_path`).
+- La licence d'Apple autorise la redistribution séparée du Framework et des Redistributables à des fins **non commerciales**
+  (2A(iii), 2C). `engine/package-d3dmetal.sh` emballe le `redist/lib` intact ; l'app l'installe après acceptation.
+- Release GitHub `blackwell-engine-1.0` : `blackwell-engine-1.0.tar.xz` et `d3dmetal-4.0b3-redist.tar.xz`, épinglés dans
+  `app/components.json`. Tant que le dépôt est privé, le téléchargement anonyme répond 404 ; l'app prend alors
+  `~/Library/Application Support/MetalHorizon/Downloads/`.
+- `tools/jouer.sh` et `tools/mac_launch_fh6.sh` (outils de développement) utilisent encore CrossOver.app ; l'app non.
