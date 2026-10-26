@@ -2,8 +2,9 @@ import XCTest
 @testable import MetalHorizon
 
 // The installer end to end, in a throwaway folder: the two release tarballs (taken from MH_COMPONENTS_DIR, default
-// ~/BlackwellEngine-build), Apple's licence declined then accepted, the shim assembled, and the Play script's dry run.
-//   cd app && swift test
+// ~/BlackwellEngine-build; with MH_TEST_DOWNLOAD=1, downloaded from the public release), Apple's licence declined then
+// accepted, the shim assembled, and the Play script's dry run.
+//   cd app && swift test          MH_TEST_DOWNLOAD=1 swift test
 // Only this test accepts Apple's licence (for its own throwaway copy); the app always asks the user.
 final class InstallerTests: XCTestCase {
     static let root = FileManager.default.temporaryDirectory.appendingPathComponent("metalhorizon-installer-test-\(getpid())")
@@ -11,7 +12,9 @@ final class InstallerTests: XCTestCase {
     override class func setUp() {
         try? FileManager.default.removeItem(at: root)
         setenv("MH_SUPPORT_DIR", root.path, 1)   // before supportDirectory is first read
-        if ProcessInfo.processInfo.environment["MH_COMPONENTS_DIR"] == nil {
+        if ProcessInfo.processInfo.environment["MH_TEST_DOWNLOAD"] != nil {
+            unsetenv("MH_COMPONENTS_DIR")      // like a new Mac: from the public release over the network
+        } else if ProcessInfo.processInfo.environment["MH_COMPONENTS_DIR"] == nil {
             setenv("MH_COMPONENTS_DIR", FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("BlackwellEngine-build").path, 1)
         }
     }
@@ -72,8 +75,10 @@ final class InstallerTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: shimDirectory + "/x86_64-unix/apd12.so"), unixHalf)
 
         // Play's dry run with these folders: no STOP, no CrossOver anywhere
-        let game = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("FH6").path
-        guard fileExists(game + "/forzahorizon6.exe") else { throw XCTSkip("no game in ~/FH6 for the dry run") }
+        // the dry run starts nothing: a game folder with an empty forzahorizon6.exe is enough
+        let game = Self.root.appendingPathComponent("FH6").path
+        try FileManager.default.createDirectory(atPath: game, withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: game + "/forzahorizon6.exe", contents: Data())
         let script = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Resources/metalhorizon-play.sh")
         var env = Setup(gameDirectory: game, metalHUD: false).playEnvironment(resources: URL(fileURLWithPath: "/usr/bin"))
