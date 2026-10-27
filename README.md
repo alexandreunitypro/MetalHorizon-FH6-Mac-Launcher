@@ -5,7 +5,7 @@ Blackwell Engine (Wine) + xodus + Apple's D3DMetal, open source, no CrossOver, n
 
 ## Download
 
-**[MetalHorizon 0.3.0 (prototype)](../../releases/latest)**: unzip, move **MetalHorizon** to Applications, then
+**[MetalHorizon (latest prototype)](../../releases)**: unzip, move **MetalHorizon** to Applications, then
 right-click it → **Open** the first time (it is not notarized yet).
 
 The app does the rest by itself: it installs [Blackwell Engine](https://github.com/alexandreunitypro/blackwell-engine)
@@ -145,7 +145,8 @@ code during online play.
 
 Every build is free and public, the same day, for everyone. Sponsors fund the work, not access.
 Goal: **$100/month**, for an Apple Developer account (notarized launcher) and a used 8–16 GB Mac to test
-low-memory configurations. Support it on Buy Me a Coffee (Sponsor button at the top of this page); details in
+low-memory configurations. **[☕ Support it on Buy Me a Coffee](https://buymeacoffee.com/zaidalexandre)** (also the app's
+Support Me button); details in
 [SPONSORS.md](SPONSORS.md).
 
 ## Docs
