@@ -51,6 +51,45 @@ struct MetalHorizonApp: App {
             LauncherView()
                 .frame(minWidth: 640, minHeight: 600)
         }
+        .commands {
+            CommandGroup(replacing: .appInfo) {
+                Button("About MetalHorizon") { showAbout() }
+            }
+            // The projects MetalHorizon is built on; each item opens its GitHub page.
+            CommandMenu("Thanks") {
+                ForEach(thanks, id: \.url) { item in
+                    Button(item.name) { NSWorkspace.shared.open(URL(string: item.url)!) }
+                }
+                Divider()
+                Button("☕ Support MetalHorizon…") { NSWorkspace.shared.open(supportURL) }
+            }
+        }
+    }
+
+    private var thanks: [(name: String, url: String)] {
+        [
+            ("Highball, by Gauthier Piarrette", "https://github.com/gauthierpiarrette/highball"),
+            ("highball-engine", "https://github.com/gauthierpiarrette/highball-engine"),
+            ("highball-db", "https://github.com/gauthierpiarrette/highball-db"),
+            ("Ferestre, by icex", "https://github.com/icex/ferestre"),
+            ("xodus", "https://github.com/xodus-gaming/xodus"),
+            ("xodus Wine", "https://github.com/xodus-gaming/wine"),
+            ("DXMT, by 3Shain", "https://github.com/3Shain/dxmt"),
+            ("Mullion", "https://github.com/dttdrv/mullion"),
+            ("Wine", "https://github.com/wine-mirror/wine"),
+            ("llvm-mingw", "https://github.com/mstorsjo/llvm-mingw"),
+            ("MoltenVK", "https://github.com/KhronosGroup/MoltenVK"),
+            ("Blackwell Engine", "https://github.com/alexandreunitypro/blackwell-engine")
+        ]
+    }
+
+    private func showAbout() {
+        let credits = NSAttributedString(string: """
+            Prototype. Unofficial: not affiliated with or endorsed by Microsoft, Xbox, Playground Games, Apple or CodeWeavers. \
+            Built on Highball, Ferestre, xodus, Wine and Apple's D3DMetal: see the Thanks menu.
+            """, attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor])
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
+        NSApp.activate(ignoringOtherApps: true)
     }
 }
 
@@ -406,7 +445,6 @@ private func statusLight(_ check: Check) -> some View {
 
 struct LauncherView: View {
     @StateObject private var model: LauncherModel
-    @State private var showAssistant = ProcessInfo.processInfo.environment["MH_SNAPSHOT_SHEET"] == "assistant"
     private let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
 
     @MainActor init(model: LauncherModel? = nil) {
@@ -482,17 +520,12 @@ struct LauncherView: View {
 
             HStack {
                 Button("Show Logs in Finder") { model.revealLogs() }
-                Button("AI Assistant…") { showAssistant = true }
                 Button("☕ Support Me") { model.openSupportPage() }
                     .help("MetalHorizon is free. Support it on Buy Me a Coffee.")
                 Spacer()
-                Text("MetalHorizon \(version) · prototype · not affiliated with Microsoft or Apple")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
             }
         }
         .padding(20)
-        .sheet(isPresented: $showAssistant) { AssistantSheet() }
         .sheet(isPresented: Binding(get: { model.showWelcome }, set: { if !$0 { model.finishWelcome() } })) {
             WelcomeSheet(start: model.finishWelcome, support: model.openSupportPage)
         }
