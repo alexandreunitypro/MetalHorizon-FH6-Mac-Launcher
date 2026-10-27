@@ -3,10 +3,18 @@
 **Run your own Xbox / Microsoft Store copy of Forza Horizon 6 on an Apple Silicon Mac.**
 Blackwell Engine (Wine) + xodus + Apple's D3DMetal, open source, no CrossOver, no DRM bypass.
 
-> **Developer preview.** This is not a one-click launcher yet: the scripts in `tools/` still use the author's
-> paths. If you just want to play today and own the **Steam** edition, use
-> [Highball](https://github.com/gauthierpiarrette/highball). This project is for the **Xbox / Microsoft Store**
-> edition (MSIXVC), the one you get from the Xbox app on Windows.
+## Download
+
+**[MetalHorizon 0.3.0 (prototype)](../../releases/latest)**: unzip, move **MetalHorizon** to Applications, then
+right-click it → **Open** the first time (it is not notarized yet).
+
+The app does the rest by itself: it installs [Blackwell Engine](https://github.com/alexandreunitypro/blackwell-engine)
+and Apple's D3DMetal (after you accept Apple's licence), you sign in with your Microsoft account on Microsoft's own
+page, click **Download from Xbox**, then **Play**. No CrossOver, nothing to download by hand.
+
+> **Prototype.** Tested on one Mac so far (M5 Pro, macOS 27). Known: stutter, black near foliage. This is for the
+> **Xbox / Microsoft Store** edition (MSIXVC). If you own the **Steam** edition, use
+> [Highball](https://github.com/gauthierpiarrette/highball).
 
 Unofficial. Not affiliated with or endorsed by Microsoft, Xbox, Playground Games, Apple, CodeWeavers or NVIDIA.
 Forza Horizon and Xbox are trademarks of Microsoft. You need your own copy of the game on your Microsoft account.
@@ -25,7 +33,7 @@ Tested on one machine: MacBook Pro 16" M5 Pro (18-core CPU, 20-core GPU, 48 GB),
 | Black near foliage | ❌ Open. Cause narrowed down (see [Rendering notes](#rendering-notes)). |
 | Frame pacing | ❌ About 36 fps average, with 6 freezes of 175–300 ms every 25 s. Top priority. |
 | Crash while the map loads | ⚠️ In Apple's Metal driver; so far only with the diagnostic inspector on. |
-| One-click launcher | ❌ Not yet. |
+| Launcher | ✅ MetalHorizon installs everything by itself (prototype, not notarized). |
 
 Known issue: leave the in-game ray tracing options alone; changing them has crashed the game (FHE11).
 

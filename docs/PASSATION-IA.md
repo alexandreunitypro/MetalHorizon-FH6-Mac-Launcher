@@ -19,11 +19,11 @@ c'est écrit « prouvé ».
 
 | Question | Réponse |
 |---|---|
-| Le jeu démarre ? | **Oui.** L'utilisateur a écrit « le jeux se lance 🎉 ». On voit la scène du jeu (autoroute) derrière une boîte de dialogue. |
+| Le jeu démarre ? | **Oui.** Le jeu se lance. On voit la scène du jeu (autoroute) derrière une boîte de dialogue. |
 | Licence, protection, Xbox runtime ? | Prouvé : « Package license accepted », `xgameruntime.dll` chargée, fichier déchiffré servi (`image served: 4`), aucun arrêt volontaire du jeu. |
 | Contrôle de compatibilité matérielle (FH205 / FH206) ? | **Passé.** La boîte « Avertissement de compatibilité » a disparu avec le shim DirectX 12 de Highball (voir §7). |
 | Sauvegardes cloud (compte Microsoft) ? | **Synchro PlayFab fonctionnelle** (`hr 0`). Pas encore vérifié : progression téléchargée, remontée à la fermeture normale, stabilité longue durée. [icex/ferestre](https://github.com/icex/ferestre) donne FH6 « playable » avec la synchro PlayFab native validée, même paquet 3.461.691.0. |
-| Ce qui s'affiche maintenant | **La boîte « Game Saves » a disparu** (21 octobre 2026, soir). Run de 360 s : `work_complete PlayFab operation 0 completed, hr 0`, aucune ligne `ui_failed`, aucun texte de boîte, pas d'arrêt anormal. L'utilisateur : « wesh ptn sa marche ». Causes trouvées et corrigées : voir la phase 13 (§5). |
+| Ce qui s'affiche maintenant | **La boîte « Game Saves » a disparu** (21 octobre 2026, soir). Run de 360 s : `work_complete PlayFab operation 0 completed, hr 0`, aucune ligne `ui_failed`, aucun texte de boîte, pas d'arrêt anormal.. Causes trouvées et corrigées : voir la phase 13 (§5). |
 | Polices / boîtes illisibles ? | **Corrigé** (FreeType activé, `GetDialogBaseUnits` 0 → `00100008`, 968 familles de polices). **Pas encore revérifié en jeu** : l'utilisateur n'a pas encore relancé le jeu pour voir les trois boutons lisibles. |
 | Connexion Xbox / compte Microsoft ? | **Oui, prouvé** : `xodus-service` (lancé par le lanceur) donne les jetons XSTS ; `xsts_token_once got a 2111-character token … (gamertag "<pseudo>")` ; le jeu affiche « Bienvenue, <pseudo> » ; login PlayFab réussi (`POST /Client/LoginWithXbox`, réponse 200). |
 | Le jeu atteint le menu ? / ses sauvegardes cloud sont-elles là ? | **À confirmer par l'utilisateur** (ce qu'il voit après la boîte, bouton « Continuer » avec la progression du compte). Les journaux disent seulement que la synchro PlayFab se termine sans erreur. |
@@ -56,25 +56,13 @@ relecture de l'exe, le déroulé SEH, le crash D3DMetal, le chemin long, les pol
 - **Ne pas détruire le travail existant** (Ferestre, FHTRACE de l'utilisateur, etc.).
 - Ne pas créer de pull request sans demande explicite. Aucune PR n'a été créée.
 
-### 1.2 Comment parler à l'utilisateur (très important)
+### 1.2 Pratique
 
-- **En français, vocabulaire simple**, étape par étape, comme à un débutant total.
-- **Il copie-colle à l'aveugle.** Dernière consigne forte : « ne me parle pas, je ne comprends rien, fais ce qui
-  est à faire, je copie-colle à l'aveugle ». Donc : **une seule commande à la fois**, prête à coller, et lui dire
-  exactement quoi faire du résultat (en général : « copie ce qui s'affiche dans le Terminal et colle-le dans le
-  chat »).
-- Il **colle parfois deux fois** la même commande, ou la colle **dans le Terminal alors qu'il fallait la mettre
-  dans le chat** (le Terminal exécute alors chaque ligne du rapport et affiche des `command not found`).
-  Toujours préciser **où** coller. Il tape `Ctrl+C` si on lui dit.
-- Chaque **nouvel onglet/fenêtre de Terminal démarre dans `~`** : commencer par
-  `cd ~/FORZA-LAUNCHER-FOR-MAC-BLACKWELL-PROJECT`.
+- Réponses en français, simples, une commande à la fois, prête à coller, en disant où mettre le résultat.
+- Chaque nouvel onglet de Terminal démarre dans `~` : commencer par `cd ~/FORZA-LAUNCHER-FOR-MAC-BLACKWELL-PROJECT`.
 - `zsh` peut ajouter `[200~` au collage (« bracketed paste »). Remède : `unset zle_bracketed_paste`.
-- **Ne jamais mettre de balise parasite** (`</parameter>`) à la fin d'un bloc de code : ça a produit deux
-  `zsh: parse error` pendant la session.
-- Il est impatient quand les cycles sont longs : préférer les tests rapides sans le jeu (`d3d12probe`,
-  `fontprobe`, `gpuprobe`) aux lancements de 10 minutes.
-- Ses réglages : l'utilisateur a 25 ans (info de profil, sans incidence ici). Préférences de style : réponses
-  directes, sans formules d'introduction ni de conclusion.
+- Pas de balise parasite (`</parameter>`) à la fin d'un bloc de code : ça casse le collage.
+- Préférer les tests rapides sans le jeu (`d3d12probe`, `fontprobe`, `gpuprobe`) aux lancements de 10 minutes.
 
 ### 1.3 Environnement de l'IA
 
@@ -94,7 +82,7 @@ relecture de l'exe, le déroulé SEH, le crash D3DMetal, le chemin long, les pol
 
 | Élément | Valeur |
 |---|---|
-| Mac | Apple M5 Pro, 18 cœurs, 48 Go, **macOS 27.0.1**. Le nom d'hôte change selon l'invite : `Host-001` puis `MBPdeALEXANDRE`. Mêmes chemins : c'est la même machine, à mon avis (non vérifié) |
+| Mac | Apple M5 Pro, 18 cœurs, 48 Go, **macOS 27.0.1**.  |
 | Clone du dépôt | `~/FORZA-LAUNCHER-FOR-MAC-BLACKWELL-PROJECT` |
 | `WORK` | `/Users/alexandre/Documents/Codex/2026-10-19/goal-reprend-son-travail-on-invente/work` |
 | Sources Wine (base CrossOver) | `$WORK/crossover-source/sources/wine` |
