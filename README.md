@@ -12,9 +12,12 @@ The app does the rest by itself: it installs [Blackwell Engine](https://github.c
 and Apple's D3DMetal (after you accept Apple's licence), you sign in with your Microsoft account on Microsoft's own
 page, click **Download from Xbox**, then **Play**. No CrossOver, nothing to download by hand.
 
-> **Prototype.** Tested on one Mac so far (M5 Pro, macOS 27). Known: stutter, black near foliage. This is for the
-> **Xbox / Microsoft Store** edition (MSIXVC). If you own the **Steam** edition, use
-> [Highball](https://github.com/gauthierpiarrette/highball).
+> **Prototype.** Tested on one Mac so far (M5 Pro, macOS 27). Known: stutter, black near foliage. Built and
+> tested for the **Xbox / Microsoft Store** edition (MSIXVC). **Steam edition support is experimental**: point
+> the game folder at your Steam install and MetalHorizon installs a second engine (two of
+> [Highball](https://github.com/gauthierpiarrette/highball-engine)'s own patches, see
+> [`engine/README.md`](engine/README.md#variante-steam-expérimentale)) and launches through Steam itself. This
+> project has no Steam copy to test with — please report back if you try it.
 
 Unofficial. Not affiliated with or endorsed by Microsoft, Xbox, Playground Games, Apple, CodeWeavers or NVIDIA.
 Forza Horizon and Xbox are trademarks of Microsoft. You need your own copy of the game on your Microsoft account.
@@ -34,6 +37,7 @@ Tested on one machine: MacBook Pro 16" M5 Pro (18-core CPU, 20-core GPU, 48 GB),
 | Frame pacing | ❌ About 36 fps average, with 6 freezes of 175–300 ms every 25 s. Top priority. |
 | Crash while the map loads | ⚠️ In Apple's Metal driver; so far only with the diagnostic inspector on. |
 | Launcher | ✅ MetalHorizon installs everything by itself (prototype, not notarized). |
+| Steam edition | ⚠️ Experimental. MetalHorizon installs a second engine and Steam itself, and launches through Steam. Not tested in game: no Steam copy to test with. |
 
 Known issue: leave the in-game ray tracing options alone; changing them has crashed the game (FHE11).
 
@@ -60,6 +64,7 @@ online. Use it at your own risk.
 - Apple Silicon Mac, **macOS 27** or later. Memory use is high; only 48 GB has been tested so far.
 - About 160 GB free, outside iCloud-synced folders (the Desktop is a bad place for the game).
 - Forza Horizon 6, Xbox / Microsoft Store edition, on your Microsoft account. Game Pass is untested.
+  (The Steam edition works through a separate, experimental path — see above.)
 - That's all. The MetalHorizon app downloads **Blackwell Engine** and **D3DMetal 4** by itself, then the game from the
   Xbox servers. No CrossOver, no manual download.
 

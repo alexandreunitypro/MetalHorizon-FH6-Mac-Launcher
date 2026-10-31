@@ -940,3 +940,24 @@ Essai sans traces (`WINEDEBUG=-all`, comme Play) : plus de 10 minutes de jeu, 6,
   `app/components.json`. Tant que le dépôt est privé, le téléchargement anonyme répond 404 ; l'app prend alors
   `~/Library/Application Support/MetalHorizon/Downloads/`.
 - `tools/jouer.sh` et `tools/mac_launch_fh6.sh` (outils de développement) utilisent encore CrossOver.app ; l'app non.
+
+### 13.1 Variante Steam (expérimentale, 31 octobre 2026)
+
+À la demande de l'utilisateur (« reprend du code Highball open source github », sans redirection vers Highball),
+MetalHorizon joue aussi l'édition **Steam** : un second moteur (`engine/series-steam` = les 9 patches +
+`0010`/`0011`, copiés **verbatim** de `highball-engine/patches/0006` et `0007`, LGPL-2.1-or-later,
+voir `engine/patches/ORIGIN-steam.md`) pour qu'une fenêtre de lanceur dessine au lieu de rester noire, puis
+l'installation de Steam lui-même (installeur officiel téléchargé depuis `cdn.steampowered.com`, sans compte) dans
+un préfixe séparé (`<jeu>/.blackwell-wine-steam`), et un lancement par `steam.exe -applaunch <appid>` pour que le
+client Steam reste présent dans le même préfixe (sans ça, Highball note que FH6 Steam se referme après ~12 s).
+
+**Construit et vérifié** : les deux patches s'appliquent sans conflit sur l'arbre déjà patché
+(`patch -p1 --dry-run`, propre) ; le moteur Steam compile (`engine/build.sh --series series-steam`, 550 Mo,
+`wine-11.0`) et s'empaquette (`blackwell-engine-steam-1.0.tar.xz`, sha256 `0726aecb...`). Les scripts
+`metalhorizon-install-steam.sh` et `metalhorizon-play-steam.sh` passent en `MH_DRY_RUN=1` avec des dossiers
+factices. **Non vérifié en jeu** : ce projet n'a pas de copie Steam de FH6 ; aucune garantie que ça marche dans
+Steam (connexion, téléchargement, lancement du jeu) n'a pu être obtenue au-delà de ces essais à sec.
+
+Changé par rapport à Highball : le compilateur PE reste llvm-mingw (pas mingw-w64 gcc comme Highball l'utilise
+pour la connexion Steam) — changer tout le compilateur PE du moteur est un chantier bien plus lourd, non testable
+sans jeu Steam, donc non entrepris ; rien ne prouve que llvm-mingw pose un problème ici.
