@@ -23,6 +23,7 @@ func xboxAccountSaved() -> Bool {
 
 struct MetalHorizonApp: App {
     @StateObject private var model = LauncherModel()
+    @StateObject private var updater = Updater()   // Updater.swift: the check at each launch, the forced update
     @State private var showAssistant = false
 
     init() {
@@ -54,10 +55,12 @@ struct MetalHorizonApp: App {
             LauncherView(model: model)
                 .frame(minWidth: 720, minHeight: 760)
                 .sheet(isPresented: $showAssistant) { AssistantSheet() }
+                .appUpdates(updater, model: model)
         }
         .commands {
             CommandGroup(replacing: .appInfo) {
                 Button("About MetalHorizon") { showAbout() }
+                Button("Check for Updates…") { updater.checkNow(model: model) }
             }
             CommandMenu("Options") {
                 Toggle("Metal Performance HUD", isOn: $model.metalHUD)
