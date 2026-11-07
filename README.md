@@ -1,6 +1,6 @@
 # MetalHorizon – FH6 Mac Launcher
 
-**Run your own copy of Forza Horizon 6, Xbox / Microsoft Store or Steam, on an Apple Silicon Mac.**
+**Run your own copy of Forza Horizon 6 on an Apple Silicon Mac: Xbox / Microsoft Store AND STEAM!**
 Blackwell Engine (Wine) + xodus or Steam + Apple's D3DMetal, open source, no CrossOver, no DRM bypass.
 
 ## Download
@@ -19,7 +19,7 @@ No CrossOver, nothing to download by hand. Controllers (Xbox, PlayStation, Switc
 through GameInput and SDL2. When something goes wrong, the **Diagnosis** box names the problem and the fix, and
 **Export Diagnostics** writes a zip (secrets removed) for a GitHub issue.
 
-> **Prototype.** Tested on one Mac so far (M5 Pro, macOS 27). Known: stutter, black near foliage. The Xbox /
+> **The Steam version just got released (0.4)!** **Prototype.** Tested on one Mac so far (M5 Pro, macOS 27). Known: stutter, black near foliage. The Xbox /
 > Microsoft Store edition is tested in game. The **Steam edition** is tested up to Steam's sign-in window (install,
 > update, window, clean stop): this project has no Steam copy of the game, so please report back if you try it.
 
