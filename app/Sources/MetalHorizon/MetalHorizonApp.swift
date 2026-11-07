@@ -289,7 +289,7 @@ final class LauncherModel: ObservableObject {
                     && self.status != "Microsoft sign-in was cancelled." {
                     self.status = "The sign-in window closed before Xbox accepted the account."
                 }
-                self.refreshSavedAccountStatus()
+                self.refreshSavedAccountStatus(continueAfterSignIn: self.status == "Xbox account connected.")
             }
         }
         refreshSavedAccountStatus()
@@ -460,11 +460,28 @@ final class LauncherModel: ObservableObject {
 
     // MARK: - Microsoft account
 
-    private func refreshSavedAccountStatus() {
+    private func refreshSavedAccountStatus(continueAfterSignIn: Bool = false) {
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let saved = xboxAccountSaved()
-            Task { @MainActor in self?.accountSaved = saved }
+            Task { @MainActor in
+                guard let self else { return }
+                self.accountSaved = saved
+                if continueAfterSignIn && saved { self.continueAfterSignIn() }
+            }
         }
+    }
+
+    /// Right after a successful sign-in, the game's download starts by itself when it is the next step and the disk
+    /// has room for it: one click less, and nothing to find in the window.
+    private func continueAfterSignIn() {
+        guard edition == .xbox, !isBusy, next.action == .download else { return }
+        if let free = Diagnostics.freeSpace(at: gameDirectory), free < 170_000_000_000 {
+            status = "Signed in. The game needs about 170 GB free where it goes (\(Setup.tildePath(gameDirectory))); "
+                + "\(free / 1_000_000_000) GB are free. Free some space or choose another folder, then Download the Game."
+            return
+        }
+        try? FileManager.default.createDirectory(atPath: gameDirectory, withIntermediateDirectories: true)
+        download()
     }
 
     func connectMicrosoft() {
