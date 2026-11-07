@@ -56,7 +56,12 @@ final class ScriptTests: XCTestCase {
         try touch("FH6/forzahorizon6.exe")
         env.merge(["MH_GAME": root.appendingPathComponent("FH6").path, "MH_XODUS_CLI": "/usr/bin/true", "MH_XODUS_SERVICE": "/usr/bin/true",
                    "MH_DRY_RUN": "1", "MH_GAMEINPUT": "1", "MH_METALFX": "1", "MH_MAX_FPS": "45", "MH_HUD": "0"]) { _, b in b }
-        let (code, out) = try run("metalhorizon-play.sh", env: env)
+        // the game files without their package: a clear stop instead of xodus-cli's bare panic
+        var (code, out) = try run("metalhorizon-play.sh", env: env)
+        XCTAssertNotEqual(code, 0)
+        XCTAssertTrue(Diagnostics.scan(text: out, source: "t").contains { $0.id == "xodus-package-missing" }, out)
+        try touch("FH6/.xodus-streaming.msixvc")
+        (code, out) = try run("metalhorizon-play.sh", env: env)
         XCTAssertEqual(code, 0, out)
         for expected in ["WINE_GAMEINPUT=\"1\"", "D3DM_ENABLE_METALFX=\"1\"", "D3DM_MAX_FPS=\"45\"", "WINEMSYNC=\"1\"",
                          "CX_GRAPHICS_BACKEND=\"d3dmetal\"", "D3DM_VENDOR_ID=\"4318\"", "concrt140", "MVK_CONFIG_LOG_LEVEL=\"1\""] {

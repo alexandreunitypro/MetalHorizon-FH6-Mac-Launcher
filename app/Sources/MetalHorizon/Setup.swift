@@ -159,6 +159,12 @@ struct Setup {
             return Check(ok: false, text: gameDirectory + " · this is a Steam copy",
                          fix: "Switch the edition to Steam at the top of the window: the Steam copy runs through Steam.")
         }
+        let package = gameDirectory + "/.xodus-streaming.msixvc"
+        if fileExists(exe) && !fileExists(package) {
+            let moved = (try? FileManager.default.destinationOfSymbolicLink(atPath: package)).map { " (its link points to \($0), which is gone)" } ?? ""
+            return Check(ok: false, text: gameDirectory + " · the game's package is missing",
+                         fix: "The hidden file .xodus-streaming.msixvc is not in this folder\(moved): it did not move with the game files. Move it here, or Download from Xbox again.")
+        }
         if fileExists(exe) { return Check(ok: true, text: gameDirectory) }
         return Check(ok: false, text: gameDirectory + " · not downloaded yet",
                      fix: "Sign in with Microsoft, then press Download from Xbox (about 160 GB).")

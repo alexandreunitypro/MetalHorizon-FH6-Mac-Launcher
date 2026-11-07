@@ -25,6 +25,7 @@ final class DiagnosticsTests: XCTestCase {
             ("arch: posix_spawnp: wine: Bad CPU type in executable", "rosetta-missing"),
             ("STOP: forzahorizon6.exe in /Users/x/FH6 is a link to /Users/x/Desktop/FORZA HORIZON 6/forzahorizon6.exe, which is gone: choose the folder the game is really in", "broken-game-link"),
             ("wine: Unhandled page fault on write access to 0000000000000001 at address 00006FFFFDCC54F8 (thread 0024)", "page-fault"),
+            ("thread 'main' (2970636) panicked at crates/xodus-cli/src/commands/run.rs:197:10:", "xodus-package-missing"),
         ]
         for (line, expected) in cases {
             XCTAssertTrue(ids(line).contains(expected), "\(expected) not found in: \(line) -> \(ids(line))")

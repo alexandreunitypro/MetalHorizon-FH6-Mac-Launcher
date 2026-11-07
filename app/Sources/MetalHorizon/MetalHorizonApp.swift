@@ -511,9 +511,11 @@ final class LauncherModel: ObservableObject {
         Task {
             await installComponents()
             guard setup.engineCheck.ok else { status = "Install Blackwell Engine Steam first (Engine line)."; return }
-            runSteam("install", activity: .steam, statusText: "Installing Steam…") { code in
-                code == 0 ? "Steam installed. Click Open Steam: its first start updates it (it can look frozen for a while), then sign in."
-                    : "Steam's installation stopped (error \(code)). See Diagnosis and the activity log."
+            runSteam("install", activity: .steam, statusText: "Installing Steam…") { [weak self] code in
+                guard code == 0 else { return "Steam's installation stopped (error \(code)). See Diagnosis and the activity log." }
+                // straight on to Steam's window: its first start updates it, then the player signs in there
+                DispatchQueue.main.async { self?.openSteam() }
+                return "Steam installed; opening it. Its first start updates Steam (it can look frozen for a while), then sign in."
             }
         }
     }
