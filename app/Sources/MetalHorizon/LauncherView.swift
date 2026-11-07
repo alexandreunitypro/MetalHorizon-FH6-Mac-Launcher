@@ -59,20 +59,18 @@ struct LauncherView: View {
         .tint(Theme.accent)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Picker("Edition", selection: $model.edition) {
-                    ForEach(Edition.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 300)
-                .disabled(model.isBusy)
-                .help("Which copy of Forza Horizon 6 you own")
+                EditionSwitch(edition: $model.edition)
+                    .disabled(model.isBusy)
+            }
+            if #available(macOS 26, *) {
+                ToolbarSpacer(.flexible)
             }
             ToolbarItem(placement: .primaryAction) {
                 Button { showActivity.toggle() } label: { Label("Activity", systemImage: "sidebar.right") }
                     .help("Show or hide the activity log")
             }
         }
+        .hidingToolbarTitle()
         .inspector(isPresented: $showActivity) {
             ActivityInspector(model: model)
                 .inspectorColumnWidth(min: 300, ideal: 380, max: 640)
@@ -195,6 +193,39 @@ struct LauncherView: View {
         .help(pads.isEmpty
               ? "Xbox, PlayStation, Switch Pro, 8BitDo and most USB or Bluetooth pads work. Plug one in before Play."
               : pads.map { "\($0.name): \($0.route)" }.joined(separator: "\n"))
+    }
+}
+
+// MARK: - The edition switch
+
+/// Which copy you own, in the middle of the toolbar: two short, equal segments; the full names are in the tooltip. On macOS 26 the toolbar draws it in glass.
+struct EditionSwitch: View {
+    @Binding var edition: Edition
+
+    var body: some View {
+        Picker("Edition", selection: $edition) {
+            ForEach(Edition.allCases) { item in
+                Text(item.shortTitle).tag(item)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .frame(width: 190)
+        .help("Which copy of Forza Horizon 6 you own: \(Edition.allCases.map(\.title).joined(separator: " or "))")
+        .accessibilityLabel("Edition")
+    }
+}
+
+extension View {
+    /// The window's name stays for the Window menu and Mission Control; the bar itself shows only the switch, since
+    /// the window already opens on the game's name.
+    @ViewBuilder
+    func hidingToolbarTitle() -> some View {
+        if #available(macOS 15, *) {
+            self.toolbar(removing: .title)
+        } else {
+            self
+        }
     }
 }
 

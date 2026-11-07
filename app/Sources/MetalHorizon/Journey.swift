@@ -33,7 +33,7 @@ extension LauncherModel {
         switch edition {
         case .xbox:
             done = [("engine", "Engine", componentsDone),
-                    ("account", "Account", accountSaved),
+                    ("account", "Account", accountSaved && !signInExpired),
                     ("game", "Game", setup.gameCheck.ok)]
         case .steam:
             done = [("engine", "Engine", componentsDone),
@@ -59,6 +59,10 @@ extension LauncherModel {
         }
         switch edition {
         case .xbox:
+            if signInExpired {
+                return NextStep(action: .signIn, title: "Sign In Again", symbol: "person.crop.circle.badge.exclamationmark",
+                                hint: "Xbox no longer accepts the saved sign-in. Your profile and saves are safe; sign in again on Microsoft's page.")
+            }
             if !accountSaved {
                 return NextStep(action: .signIn, title: "Sign In with Microsoft", symbol: "person.crop.circle",
                                 hint: "On Microsoft's own page. MetalHorizon never sees your password.")

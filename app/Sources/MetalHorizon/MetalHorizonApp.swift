@@ -212,6 +212,9 @@ final class LauncherModel: ObservableObject {
     @Published var activity = Activity.idle
     @Published var status = "Ready."
     @Published var accountSaved = false
+    /// Xbox refused the saved sign-in during the last Play (metalhorizon-play.sh leaves this marker): the account step
+    /// is to do again, and a new sign-in clears it.
+    @Published var signInExpired = fileExists(signInExpiredMarker.path)
     @Published var installFraction: Double?
     @Published var steamStatus = SteamStatus()
     @Published var findings: [Finding] = []
@@ -289,6 +292,15 @@ final class LauncherModel: ObservableObject {
                     && self.status != "Xbox token exchange failed; the sign-in window has stopped."
                     && self.status != "Microsoft sign-in was cancelled." {
                     self.status = "The sign-in window closed before Xbox accepted the account."
+                }
+                if self.status == "Xbox account connected." {
+                    try? FileManager.default.removeItem(at: signInExpiredMarker)
+                    self.signInExpired = false
+                    // the running xodus-service still holds the old session: the next Play starts a fresh one
+                    let stop = Process()
+                    stop.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
+                    stop.arguments = ["-f", "xodus-service"]
+                    try? stop.run()
                 }
                 self.refreshSavedAccountStatus(continueAfterSignIn: self.status == "Xbox account connected.")
             }
@@ -781,7 +793,10 @@ final class LauncherModel: ObservableObject {
                     self.status += " Diagnosis: \(first.issue.title)."
                 }
                 self.session = nil
-                if logName == "play" || logName == "steam-play",
+                self.signInExpired = fileExists(signInExpiredMarker.path)
+                if logName == "play" && code == 87 {
+                    self.status = "Xbox no longer accepts the saved sign-in, so the game was stopped before it touched your save. Sign in again, then Play."
+                } else if logName == "play" || logName == "steam-play",
                    let info = LogStore.sessions().first(where: { $0.id == newSession.id }),
                    let report = CrashReport.make(info, edition: self.edition) {
                     self.offerCrashReport(report)

@@ -144,6 +144,38 @@ final class ScriptTests: XCTestCase {
     }
 
     /// mh_run_game relaunches once after the Neural Engine failure, then stops on the clean run.
+    /// Xbox refusing the saved sign-in during a run stops the prefix, leaves the marker, and is recognized.
+    func testSignInWatchdogStopsTheGame() throws {
+        let env = try fakeComponents(i386: false)
+        let stopped = root.appendingPathComponent("stopped").path
+        try touch("engine/bin/wineserver", executable: true, contents: "#!/bin/bash\ntouch '\(stopped)'\n")
+        let service = root.appendingPathComponent("xodus-service.log")
+        let marker = root.appendingPathComponent("signin-expired")
+        // a refusal from before the run does not count
+        try "Failed to authenticate Xbox user: old\n".write(to: service, atomically: true, encoding: .utf8)
+        let script = ". '\(resources.appendingPathComponent("metalhorizon-common.sh").path)'; ENGINE='\(env["MH_ENGINE"]!)'; mh_signin_watchdog '\(service.path)' '\(marker.path)'"
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/bash")
+        task.arguments = ["-c", script]
+        task.environment = ["PATH": "/usr/bin:/bin", "MH_WATCH_INTERVAL": "0.2"]
+        let pipe = Pipe()
+        task.standardOutput = pipe
+        try task.run()
+        Thread.sleep(forTimeInterval: 0.8)
+        XCTAssertTrue(task.isRunning, "an old refusal must not stop the game")
+        let handle = try FileHandle(forWritingTo: service)
+        handle.seekToEndOfFile()
+        handle.write(Data("thread 'tokio-rt-worker' panicked\nFailed to authenticate Xbox user: reqwest::Error { kind: Status(400, None) }\n".utf8))
+        try handle.close()
+        let out = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        task.waitUntilExit()
+        XCTAssertTrue(out.contains("STOP: Xbox refused the saved Microsoft sign-in"), out)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: stopped))
+        XCTAssertTrue(Diagnostics.scan(text: out, source: "t").contains { $0.id == "xbox-signin-expired" })
+        XCTAssertTrue(Diagnostics.scan(text: "Code d'erreur : E:43-1b-4", source: "t").contains { $0.id == "xbox-signin-expired" })
+    }
+
     func testRelaunchAfterNeuralEngineFailure() throws {
         let env = try fakeComponents(i386: false)
         let counter = root.appendingPathComponent("count").path
