@@ -115,9 +115,11 @@ stop_client() {
     echo "== stopping Steam (steam.exe -shutdown)"
     ( join_live_sync; "$ENGINE/bin/wine" "$STEAM_WIN" -shutdown >> "$LOGS/steam-shutdown.log" 2>&1 & )
     for n in $(seq 60); do [ -z "$(client_pids)" ] && break; sleep 0.5; done
+    # its web helpers close a few seconds after steam.exe itself
+    for n in $(seq 20); do [ -z "$(helper_pids)" ] && break; sleep 0.5; done
     pids="$(helper_pids)"
     if [ -n "$pids" ]; then
-        echo "  Steam did not close in 30 s: ending its processes (the game, if any, is left alone)"
+        echo "  Steam did not close by itself: ending its processes (the game, if any, is left alone)"
         kill $pids 2>/dev/null; sleep 3
         pids="$(helper_pids)"; [ -n "$pids" ] && kill -9 $pids 2>/dev/null
     fi
