@@ -66,6 +66,7 @@ else
     fi
 fi
 "$ENGINE/bin/wineserver" -k 2>/dev/null || true
+mh_crash_to_log
 cd "$SOURCE" || exit 1
 echo "== game started. Quit it from its menu, then wait about 30 s (the cloud save uploads)."
 mh_run_game "$GAME_LOG" "$XCLI" run "$SOURCE" "$ENGINE/bin/wine" --exe forzahorizon6.exe

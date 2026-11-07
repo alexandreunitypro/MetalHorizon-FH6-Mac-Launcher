@@ -230,6 +230,7 @@ cmd_play() {
     else
         if [ "$(client_mode)" = window ]; then stop_client; fi
         end_leftovers msync
+        mh_crash_to_log
         local attempt=0 start
         while :; do
             attempt=$((attempt + 1)); start=$(date +%s)

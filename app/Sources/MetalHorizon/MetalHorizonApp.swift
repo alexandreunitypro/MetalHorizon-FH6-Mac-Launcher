@@ -71,6 +71,9 @@ struct MetalHorizonApp: App {
                 }
                 Divider()
                 Toggle("Relaunch After D3DMetal Start-up Failure", isOn: $model.autoRetry)
+                Picker("Crash Reports", selection: $model.crashReportMode) {
+                    ForEach(CrashReportMode.allCases) { Text($0.title).tag($0) }
+                }
             }
             CommandMenu("Tools") {
                 Button("Run Checks Again") { model.refreshChecks() }
@@ -78,6 +81,7 @@ struct MetalHorizonApp: App {
                 Button("Export Diagnostics…") { model.exportDiagnostics() }
                     .keyboardShortcut("e", modifiers: [.command, .shift])
                 Button("Report an Issue on GitHub…") { model.reportIssue() }
+                Button("Send the Last Crash Report…") { model.showLastCrashReport() }
                 Divider()
                 Button("Show Logs in Finder") { model.revealLogs() }
                 Button("Open the Wine Prefix in Finder") { model.revealPrefix() }
@@ -192,6 +196,12 @@ final class LauncherModel: ObservableObject {
     }()
     @Published var licenseText: String?
     private var licenseAnswer: CheckedContinuation<Bool, Never>?
+    /// A crash to show (CrashReport.swift): at launch for a run that crashed meanwhile, or right after one.
+    @Published var crashReport: CrashReport?
+    @Published var crashReportSending = false
+    @Published var crashReportMode = CrashReport.mode {
+        didSet { CrashReport.mode = crashReportMode }
+    }
 
     private var process: Process?
     private var session: LogSession?
@@ -246,6 +256,9 @@ final class LauncherModel: ObservableObject {
         refreshSavedAccountStatus()
         refreshChecks()
         showLastSession()
+        if ProcessInfo.processInfo.environment["MH_SNAPSHOT"] == nil, let pending = CrashReport.pending(edition: edition) {
+            offerCrashReport(pending)
+        }
         startSteamPolling()
         // Blackwell Engine and D3DMetal install by themselves (D3DMetal after Apple's licence is accepted).
         if ProcessInfo.processInfo.environment["MH_SNAPSHOT"] == nil && !showWelcome {
@@ -677,6 +690,11 @@ final class LauncherModel: ObservableObject {
                     self.status += " Diagnosis: \(first.issue.title)."
                 }
                 self.session = nil
+                if logName == "play" || logName == "steam-play",
+                   let info = LogStore.sessions().first(where: { $0.id == newSession.id }),
+                   let report = CrashReport.make(info, edition: self.edition) {
+                    self.offerCrashReport(report)
+                }
                 self.refreshSavedAccountStatus()
                 self.refreshChecks()
                 self.refreshSteamStatus()
@@ -746,6 +764,43 @@ final class LauncherModel: ObservableObject {
 
     func reportIssue() {
         NSWorkspace.shared.open(Diagnostics.issueURL(setup, findings: findings))
+    }
+
+    // MARK: - Crash reports
+
+    private func offerCrashReport(_ report: CrashReport) {
+        switch CrashReport.mode {
+        case .never: return
+        case .automatic where CrashReport.endpoint != nil: sendCrashReport(report)
+        default: crashReport = report
+        }
+    }
+
+    func sendCrashReport(_ report: CrashReport) {
+        let current = setup
+        crashReportSending = true
+        status = "Sending the crash report…"
+        Task {
+            let result = await report.send(setup: current)
+            crashReportSending = false
+            crashReport = nil
+            status = result
+        }
+    }
+
+    func dismissCrashReport() {
+        if let report = crashReport { CrashReport.markHandled(report.id) }
+        crashReport = nil
+    }
+
+    /// Tools › Send the Last Crash Report…: the newest play run, even if it was dismissed before.
+    func showLastCrashReport() {
+        guard let session = LogStore.sessions().first(where: { $0.kind == "play" || $0.kind == "steam-play" }) else {
+            status = "No game run yet."
+            return
+        }
+        if let report = CrashReport.make(session, edition: edition) { crashReport = report }
+        else { status = "The last game run did not crash. Export Diagnostics sends its logs anyway." }
     }
 
     func copyRosettaCommand() {
@@ -900,6 +955,11 @@ struct LauncherView: View {
         }
         .sheet(isPresented: Binding(get: { model.licenseText != nil }, set: { if !$0 { model.answerLicense(false) } })) {
             LicenseSheet(text: model.licenseText ?? "", answer: model.answerLicense)
+        }
+        .sheet(item: Binding(get: { model.licenseText == nil && !model.showWelcome ? model.crashReport : nil },
+                             set: { if $0 == nil && model.crashReport != nil && !model.crashReportSending { model.dismissCrashReport() } })) { report in
+            CrashReportSheet(report: report, sending: model.crashReportSending,
+                             send: { model.sendCrashReport(report) }, dismiss: model.dismissCrashReport)
         }
     }
 
@@ -1112,6 +1172,58 @@ struct WelcomeSheet: View {
         }
         .padding(20)
         .frame(width: 580)
+    }
+}
+
+/// A crashed run: the error as the player would have read it, what MetalHorizon recognized, and Send.
+struct CrashReportSheet: View {
+    let report: CrashReport
+    let sending: Bool
+    var send: () -> Void
+    var dismiss: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.octagon.fill").foregroundColor(.red).font(.title2)
+                Text(report.headline).font(.headline)
+            }
+            Text("Forza Horizon 6 stopped during the run of \(report.date.formatted(date: .abbreviated, time: .shortened)) (\(report.gameVersion)).")
+                .fixedSize(horizontal: false, vertical: true)
+            if !report.message.isEmpty {
+                GroupBox(label: Text("Error message")) {
+                    Text(report.message + (report.backtrace.isEmpty ? "" : "\n" + report.backtrace.prefix(8).joined(separator: "\n")))
+                        .font(.system(size: 11, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(4)
+                }
+            }
+            ForEach(report.findings.prefix(3)) { finding in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(finding.issue.title).fontWeight(.medium)
+                    Text("What to do: " + finding.issue.fix).font(.callout).foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Text(CrashReport.endpoint == nil
+                 ? "Send to the Developer opens a GitHub issue with this report filled in and shows a zip of the logs to attach. Passwords, tokens, e-mail addresses, Xbox and Steam IDs are removed first."
+                 : "Send to the Developer uploads this report and a zip of the logs. Passwords, tokens, e-mail addresses, Xbox and Steam IDs are removed first.")
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                if sending { ProgressView().controlSize(.small) }
+                Spacer()
+                Button("Not Now", action: dismiss)
+                    .disabled(sending)
+                Button("Send to the Developer", action: send)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(sending)
+            }
+        }
+        .padding(20)
+        .frame(width: 560)
     }
 }
 

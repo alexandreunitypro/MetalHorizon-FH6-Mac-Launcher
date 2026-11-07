@@ -92,8 +92,18 @@ mh_run_game() {
     done
 }
 
+# Wine's crash dialog ("Program Error") off in the prefix: winedbg then prints the exception and the backtrace into
+# the game's output, where MetalHorizon's crash report reads them, instead of a box the player would have to copy.
+# Runs with the caller's sync mode (the game's), so it must come where the game is about to start in that mode.
+mh_crash_to_log() {
+    [ -f "$PREFIX/user.reg" ] || return 0
+    grep -q '"ShowCrashDialog"=dword:00000000' "$PREFIX/user.reg" 2>/dev/null && return 0
+    "$ENGINE/bin/wine" reg add 'HKCU\Software\Wine\WineDbg' /v ShowCrashDialog /t REG_DWORD /d 0 /f >/dev/null 2>&1
+    return 0
+}
+
 # mh_tail_errors <log>: the lines worth seeing at the end of a run (Wine errors, D3DMetal, crashes), at most 25.
 mh_tail_errors() {
-    grep -a -E 'err:|Unhandled|page fault|NSInvalidArgumentException|Terminating app|D3DMetal.*(Error|error)|appleneuralengine|msync_init|c0000135|Installation path|STOP:' "$1" 2>/dev/null \
-        | grep -v -E 'FHTRACE|fh6fault:fh6_fault_report (stack|r[0-9a-z]+ ->|slot)' | tail -25 | sed 's/^/  | /'
+    grep -a -E 'err:|Unhandled|page fault|NSInvalidArgumentException|Terminating app|D3DMetal.*(Error|error)|appleneuralengine|msync_init|ntdll.*c0000135|Installation path|STOP:|panicked' "$1" 2>/dev/null \
+        | grep -v -E 'FHTRACE|fh6fault:fh6_fault_report (stack|r[0-9a-z]+ ->|slot)|\((retried|harmless)\)' | tail -25 | sed 's/^/  | /'
 }

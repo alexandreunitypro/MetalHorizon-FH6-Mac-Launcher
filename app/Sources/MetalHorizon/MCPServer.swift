@@ -240,6 +240,18 @@ enum MCPServer {
                  let summaries = recentCrashSummaries(limit: min(max(args["limit"] as? Int ?? 3, 1), 10))
                  return summaries.isEmpty ? "No crash report from Wine, the game, xodus or MetalHorizon." : redact(summaries.joined(separator: "\n\n----\n\n"))
              }),
+        Tool(name: "last_crash_report", title: "Last crash report",
+             description: "The newest game run that crashed, as the developer receives it: the error message (Wine's exception line and backtrace, a macOS crash report, or what stopped the run), what MetalHorizon recognized, the versions (app, engine series, D3DMetal, game build, macOS, chip) and the options. Secrets removed.",
+             handler: { _ in
+                 let setup = Setup.load()
+                 guard let session = LogStore.sessions().first(where: { $0.kind == "play" || $0.kind == "steam-play" }) else {
+                     return "No game run yet."
+                 }
+                 guard let report = CrashReport.make(session, edition: setup.edition) else {
+                     return "The newest game run (\(session.id)) did not crash. diagnose and read_session show its logs."
+                 }
+                 return report.text(setup: setup)
+             }),
         Tool(name: "export_diagnostics", title: "Export diagnostics",
              description: "Writes a zip on the Desktop for a GitHub issue: the setup report, the last runs' logs, xodus-service and Steam logs, crash summaries, all with secrets removed. Returns its path and a pre-filled issue link.",
              readOnly: false, handler: { _ in

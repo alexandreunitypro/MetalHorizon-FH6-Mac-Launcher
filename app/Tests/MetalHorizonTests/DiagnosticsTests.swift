@@ -154,6 +154,31 @@ final class DiagnosticsTests: XCTestCase {
                        "SDL2 → Xbox layout")
     }
 
+    // MARK: - Crash reports
+
+    func testCrashMessageAndBacktraceFromWinedbg() {
+        let log = """
+            winecoreaudio: 12-channel stream (mask 0x2d63f) rendered by AUSpatialMixer
+            (harmless) com.apple.appleneuralengine Code=26
+            Unhandled exception: page fault on write access to 0x0000000000000029 in 64-bit code (0x0000000141a2b3c4).
+            Register dump:
+             rip:0000000141a2b3c4 rsp:000000000031fd20
+            Backtrace:
+            =>0 0x0000000141a2b3c4 in forzahorizon6 (+0x1a2b3c4) (0x000000000031fe00)
+              1 0x0000000141a2c000 in forzahorizon6 (+0x1a2c000) (0x000000000031fe40)
+              2 0x00006fffffc31234 in concrt140 (+0x11234) (0x000000000031fe80)
+            Modules:
+            Module	Address			Debug info	Name (120 modules)
+            """
+        let (message, frames) = CrashReport.errorMessage(in: log)
+        XCTAssertTrue(message.hasPrefix("Unhandled exception: page fault on write access to 0x0000000000000029"), message)
+        XCTAssertEqual(frames.count, 3)
+        XCTAssertTrue(frames[2].contains("concrt140"))
+        XCTAssertTrue(Diagnostics.scan(text: log, source: "t").contains { $0.id == "concrt140" })
+        XCTAssertEqual(CrashReport.errorMessage(in: "== game closed (exit 0)\n(harmless) com.apple.appleneuralengine Code=26").0, "")
+        XCTAssertTrue(CrashReport.errorMessage(in: "thread 'main' panicked at crates/xodus-cli/src/commands/run.rs:197:10:").0.contains("panicked"))
+    }
+
     // MARK: - MCP
 
     private func call(_ name: String, _ arguments: [String: Any] = [:]) -> (text: String, isError: Bool) {
