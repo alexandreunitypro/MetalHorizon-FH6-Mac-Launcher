@@ -7,19 +7,9 @@ import XCTest
 //   cd app && swift test          MH_TEST_DOWNLOAD=1 swift test
 // Only this test accepts Apple's licence (for its own throwaway copy); the app always asks the user.
 final class InstallerTests: XCTestCase {
-    static let root = FileManager.default.temporaryDirectory.appendingPathComponent("metalhorizon-installer-test-\(getpid())")
+    static var root: URL { TestEnvironment.root }
 
-    override class func setUp() {
-        try? FileManager.default.removeItem(at: root)
-        setenv("MH_SUPPORT_DIR", root.path, 1)   // before supportDirectory is first read
-        if ProcessInfo.processInfo.environment["MH_TEST_DOWNLOAD"] != nil {
-            unsetenv("MH_COMPONENTS_DIR")      // like a new Mac: from the public release over the network
-        } else if ProcessInfo.processInfo.environment["MH_COMPONENTS_DIR"] == nil {
-            setenv("MH_COMPONENTS_DIR", FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("BlackwellEngine-build").path, 1)
-        }
-    }
-
-    override class func tearDown() { try? FileManager.default.removeItem(at: root) }
+    override class func setUp() { TestEnvironment.ensure() }
 
     private func components() throws -> [String: Component] {
         let json = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
