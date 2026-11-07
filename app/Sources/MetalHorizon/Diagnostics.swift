@@ -386,7 +386,7 @@ enum Diagnostics {
                 copyRedacted(session.directory.appendingPathComponent(file), as: "\(session.id)-\(file)")
             }
         }
-        for name in ["xodus-service.log", "steam-window.log", "steam-install.log", "steam-prefix.log"] {
+        for name in ["xodus-service.log", "steam-window.log", "steam-install.log", "steam-prefix.log", "updater.log"] {
             copyRedacted(logDirectory.appendingPathComponent(name), as: name)
         }
         let crashes = MCPServer.recentCrashSummaries(limit: 3)
