@@ -52,11 +52,6 @@ mkdir -p "$PREFIX/drive_c/highball/logs" "$LOGS" "$(dirname "$GAME_LOG")" 2>/dev
 # xodus-service holds the Microsoft account and answers the game's Xbox token requests; without it the game
 # says "Cloud save synchronization failed". `xodus-cli run` does not start it.
 RT="$XODUS_RUNTIME_DIR"
-# a service that already had its ticket refused keeps it: start a fresh one, which reads the sign-in again
-if pgrep -qf xodus-service && grep -q "Failed to authenticate Xbox user" "$LOGS/xodus-service.log" 2>/dev/null; then
-    echo "xodus-service had its Xbox sign-in refused: restarting it"
-    pkill -f xodus-service 2>/dev/null; sleep 1
-fi
 if [ -S "$RT/xodus.sock" ] && pgrep -qf xodus-service; then
     echo "xodus-service already running"
 else
@@ -73,19 +68,10 @@ fi
 "$ENGINE/bin/wineserver" -k 2>/dev/null || true
 mh_crash_to_log
 cd "$SOURCE" || exit 1
-# Xbox refusing the saved sign-in (user.auth.xboxlive.com 400: an expired device or account ticket) leaves the game
-# without an Xbox identity: it then says "Invalid profile" (E:43-1b-4), offers to roll the save back, and crashes.
-# A watchdog stops the game as soon as xodus-service logs the refusal, before anything touches the save, and leaves
-# a marker the app reads to ask for a new sign-in.
-EXPIRED="$LOGS/signin-expired"
-mh_signin_watchdog "$LOGS/xodus-service.log" "$EXPIRED" &
-WATCHDOG=$!
 echo "== game started. Quit it from its menu, then wait about 30 s (the cloud save uploads)."
 mh_run_game "$GAME_LOG" "$XCLI" run "$SOURCE" "$ENGINE/bin/wine" --exe forzahorizon6.exe
 CODE=$?
-kill "$WATCHDOG" 2>/dev/null; wait "$WATCHDOG" 2>/dev/null
 "$ENGINE/bin/wineserver" -k 2>/dev/null || true
 echo "== game closed (exit $CODE)"
 mh_tail_errors "$GAME_LOG"
-[ -f "$EXPIRED" ] && exit 87
 exit "$CODE"

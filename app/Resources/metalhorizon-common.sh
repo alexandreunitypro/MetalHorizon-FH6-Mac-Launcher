@@ -107,20 +107,3 @@ mh_tail_errors() {
     grep -a -E 'err:|Unhandled|page fault|NSInvalidArgumentException|Terminating app|D3DMetal.*(Error|error)|appleneuralengine|msync_init|ntdll.*c0000135|Installation path|STOP:|panicked' "$1" 2>/dev/null \
         | grep -v -E 'FHTRACE|fh6fault:fh6_fault_report (stack|r[0-9a-z]+ ->|slot)|\((retried|harmless)\)' | tail -25 | sed 's/^/  | /'
 }
-
-# mh_signin_watchdog <xodus-service log> <marker>: while the game runs, watches the lines xodus-service adds; when Xbox
-# refuses the saved sign-in ("Failed to authenticate Xbox user", user.auth.xboxlive.com 400), writes the marker, says
-# so and stops the prefix (wineserver -k) before the game's "Invalid profile" screen can roll the save back.
-mh_signin_watchdog() {
-    local service_log="$1" marker="$2" offset
-    rm -f "$marker"
-    offset=$(mh_size "$service_log")
-    while sleep "${MH_WATCH_INTERVAL:-3}"; do
-        if tail -c +"$((offset + 1))" "$service_log" 2>/dev/null | grep -q "Failed to authenticate Xbox user"; then
-            date '+%Y-%m-%d %H:%M:%S' > "$marker"
-            echo "STOP: Xbox refused the saved Microsoft sign-in (user.auth.xboxlive.com 400): stopping the game before it touches the save. Sign In with Microsoft again."
-            "$ENGINE/bin/wineserver" -k 2>/dev/null
-            return 0
-        fi
-    done
-}
