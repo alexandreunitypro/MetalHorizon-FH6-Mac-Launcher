@@ -282,27 +282,7 @@ final class LauncherModel: ObservableObject {
                   app.bundleIdentifier == "org.xodus-gaming.xodus-cli" else { return }
             Task { @MainActor in
                 guard let self, self.loginApplication?.processIdentifier == app.processIdentifier else { return }
-                self.loginApplication = nil
-                self.activity = .idle
-                self.readLoginStatus()
-                self.loginStatusTimer?.invalidate()
-                self.loginStatusTimer = nil
-                if self.status != "Xbox account connected."
-                    && self.status != "Microsoft sign-in returned a response Xbox could not accept."
-                    && self.status != "Xbox token exchange failed; the sign-in window has stopped."
-                    && self.status != "Microsoft sign-in was cancelled." {
-                    self.status = "The sign-in window closed before Xbox accepted the account."
-                }
-                if self.status == "Xbox account connected." {
-                    try? FileManager.default.removeItem(at: signInExpiredMarker)
-                    self.signInExpired = false
-                    // the running xodus-service still holds the old session: the next Play starts a fresh one
-                    let stop = Process()
-                    stop.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
-                    stop.arguments = ["-f", "xodus-service"]
-                    try? stop.run()
-                }
-                self.refreshSavedAccountStatus(continueAfterSignIn: self.status == "Xbox account connected.")
+                self.finishSignIn()
             }
         }
         refreshSavedAccountStatus()
@@ -513,7 +493,7 @@ final class LauncherModel: ObservableObject {
         status = "Opening Microsoft sign-in…"
         loginStatusTimer?.invalidate()
         loginStatusTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.readLoginStatus() }
+            Task { @MainActor in self?.pollLogin() }
         }
         NSWorkspace.shared.openApplication(at: loginApp, configuration: configuration) { [weak self] app, error in
             Task { @MainActor in
@@ -528,6 +508,47 @@ final class LauncherModel: ObservableObject {
                 self.loginApplication = app
                 self.status = "Microsoft sign-in is open."
             }
+        }
+    }
+
+    /// Ends the sign-in, whichever comes first: the helper reporting an end state (complete, cancelled, refused),
+    /// or its window closing. The helper does not always quit after "complete", and its quit is not always seen:
+    /// waiting for it alone left the button on "Signing In…" after a successful sign-in.
+    private func finishSignIn() {
+        guard activity == .signIn else { return }
+        loginStatusTimer?.invalidate()
+        loginStatusTimer = nil
+        readLoginStatus()
+        if let app = loginApplication, !app.isTerminated { app.terminate() }
+        loginApplication = nil
+        activity = .idle
+        let connected = status == "Xbox account connected."
+        if !connected
+            && status != "Microsoft sign-in returned a response Xbox could not accept."
+            && status != "Xbox token exchange failed; the sign-in window has stopped."
+            && status != "Microsoft sign-in was cancelled." {
+            status = "The sign-in window closed before Xbox accepted the account."
+        }
+        if connected {
+            try? FileManager.default.removeItem(at: signInExpiredMarker)
+            signInExpired = false
+            // the running xodus-service still holds the old session: the next Play starts a fresh one
+            let stop = Process()
+            stop.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
+            stop.arguments = ["-f", "xodus-service"]
+            try? stop.run()
+        }
+        refreshSavedAccountStatus(continueAfterSignIn: connected)
+    }
+
+    /// The helper's end states: the sign-in is over whether or not its window is still open.
+    private static let loginEndStates: Set<String> = ["complete", "cancelled", "exchange_rejected", "exchange_failed"]
+
+    private func pollLogin() {
+        readLoginStatus()
+        let raw = (try? String(contentsOf: loginStatusFile, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if Self.loginEndStates.contains(raw) || loginApplication?.isTerminated == true {
+            finishSignIn()
         }
     }
 
