@@ -6,7 +6,9 @@ Blackwell Engine (Wine) + xodus or Steam + Apple's D3DMetal, open source, no Cro
 ## Download
 
 **[MetalHorizon (latest prototype)](../../releases)**: unzip, move **MetalHorizon** to Applications, then
-right-click it → **Open** the first time (it is not notarized yet).
+right-click it → **Open** the first time (it is not notarized yet). From 0.4.0 on, the app updates itself: each time
+it opens, it checks these releases and installs a newer version once nothing is running, keeping your settings,
+sign-in, engines and game.
 
 Choose your edition at the top of the window; the app does the rest by itself. It installs
 [Blackwell Engine](https://github.com/alexandreunitypro/blackwell-engine) and Apple's D3DMetal (after you accept
