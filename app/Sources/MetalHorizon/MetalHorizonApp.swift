@@ -242,6 +242,7 @@ final class LauncherModel: ObservableObject {
     private let gameTail = LogTail()
     private var runOutputTimer: Timer?
     private var steamTimer: Timer?
+    private var steamInstallOffered = false
     private var loginApplication: NSRunningApplication?
     private var loginObserver: NSObjectProtocol?
     private var loginStatusTimer: Timer?
@@ -568,16 +569,27 @@ final class LauncherModel: ObservableObject {
             await MainActor.run {
                 if self.steamStatus != parsed { self.steamStatus = parsed }
                 self.objectWillChange.send()
+                self.continueAfterSteamSignIn()
             }
         }
     }
 
+    /// Once the player has signed in in Steam's window and the game is not in the library, Steam's install window
+    /// for it opens by itself, once per launch of MetalHorizon.
+    private func continueAfterSteamSignIn() {
+        guard edition == .steam, !isBusy, !steamInstallOffered, steamStatus.clientRunning, steamStatus.clientMode == "window" else { return }
+        let files = setup.steam
+        guard files.signedInOnce, files.manifest == nil else { return }
+        installGameInSteam()
+    }
+
     private func runSteam(_ action: String, activity newActivity: Activity, statusText: String,
-                          finished: @escaping (Int32) -> String) {
+                          extra: [String: String] = [:], finished: @escaping (Int32) -> String) {
         guard let script = steamScript else { return }
         let gameInput = Controllers.gameInputEnabled(mode: controllerMode, connected: Controllers.connected())
         run(executable: URL(fileURLWithPath: "/bin/bash"), arguments: [script.path, action],
-            environment: setup.steamEnvironment(gameInput: gameInput), activity: newActivity, statusText: statusText,
+            environment: setup.steamEnvironment(gameInput: gameInput).merging(extra) { _, new in new },
+            activity: newActivity, statusText: statusText,
             logName: "steam-\(action)", finished: finished)
     }
 
@@ -596,8 +608,26 @@ final class LauncherModel: ObservableObject {
 
     func openSteam() {
         guard edition == .steam else { return }
+        // signed in and the game not in the library yet: Steam opens straight on its install window for the game
+        let files = setup.steam
+        if files.signedInOnce && files.manifest == nil {
+            installGameInSteam()
+            return
+        }
         runSteam("open", activity: .steam, statusText: "Opening Steam…") { code in
-            code == 0 ? "Steam is open. Sign in, then install Forza Horizon 6 from your Library." : "Steam did not open (error \(code)). What to do shows under the button."
+            code == 0 ? "Steam is open. Sign in: its install window for Forza Horizon 6 then opens by itself." : "Steam did not open (error \(code)). What to do shows under the button."
+        }
+    }
+
+    /// Steam's own install window for Forza Horizon 6 (steam://install/<appid>): Steam checks the licence and
+    /// downloads; the player only confirms there.
+    func installGameInSteam() {
+        guard edition == .steam else { return }
+        steamInstallOffered = true
+        runSteam("open", activity: .steam, statusText: "Opening Steam's install window for Forza Horizon 6…",
+                 extra: ["MH_STEAM_URL": "steam://install/\(steamAppID)"]) { code in
+            code == 0 ? "In Steam's window, click Install. Play lights up when the download is done (about 160 GB)."
+                      : "Steam did not open (error \(code)). What to do shows under the button."
         }
     }
 
