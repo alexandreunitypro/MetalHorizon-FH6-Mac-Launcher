@@ -260,6 +260,7 @@ cmd_play() {
                 mh_mark_retried "$GAME_LOG"
                 sleep 3; continue
             fi
+            [ "$elapsed" -ge 150 ] && mh_ane_failure "$GAME_LOG" "$offset" && mh_mark_retried "$GAME_LOG" harmless
             break
         done
     fi

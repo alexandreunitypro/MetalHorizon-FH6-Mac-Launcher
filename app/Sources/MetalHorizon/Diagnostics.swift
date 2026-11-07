@@ -198,7 +198,7 @@ enum Diagnostics {
         var found: [String: Finding] = [:]
         var order: [String] = []
         text.enumerateLines { line, _ in
-            guard line.count < 4000, !line.contains("(retried)") else { return }
+            guard line.count < 4000, !line.contains("(retried)"), !line.contains("(harmless)") else { return }
             let range = NSRange(line.startIndex..., in: line)
             for (issue, regexes) in compiled where regexes.contains(where: { $0.firstMatch(in: line, range: range) != nil }) {
                 if found[issue.id] != nil {

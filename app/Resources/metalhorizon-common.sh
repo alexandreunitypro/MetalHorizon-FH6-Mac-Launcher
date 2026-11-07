@@ -59,12 +59,14 @@ mh_print_env() {
 # interpolator): Wine processes have no code-signing identity for it. It depends on timing, so a relaunch usually
 # gets through.
 mh_ane_failure() {   # mh_ane_failure <log> [byte offset]: the failure in what the log got after the offset
-    tail -c +$(( ${2:-0} + 1 )) "$1" 2>/dev/null | grep -v '(retried)' | grep -q -E 'com\.apple\.appleneuralengine.*Code=26|doCompileModel:csIdentity'
+    tail -c +$(( ${2:-0} + 1 )) "$1" 2>/dev/null | grep -v -E '\((retried|harmless)\)' | grep -q -E 'com\.apple\.appleneuralengine.*Code=26|doCompileModel:csIdentity'
 }
 mh_size() { stat -f %z "$1" 2>/dev/null || echo 0; }
-# Marks a failure that was relaunched, so the diagnosis does not report it as the run's problem.
+# mh_mark_retried <log> [tag]: marks the Neural Engine message as relaunched ("retried", the default) or as survived
+# ("harmless": the game went on), so the diagnosis does not report it as the run's problem.
 mh_mark_retried() {
-    sed -i '' 's/com\.apple\.appleneuralengine/(retried) com.apple.appleneuralengine/; s/doCompileModel:csIdentity/(retried) doCompileModel:csIdentity/' "$1" 2>/dev/null
+    local tag="${2:-retried}"
+    sed -i '' "/(retried)\|(harmless)/!s/com\.apple\.appleneuralengine/($tag) com.apple.appleneuralengine/; /(retried)\|(harmless)/!s/doCompileModel:csIdentity/($tag) doCompileModel:csIdentity/" "$1" 2>/dev/null
 }
 
 # mh_run_game <log> <command...>: runs the game, relaunching it after the Neural Engine failure above when it ends
@@ -84,6 +86,8 @@ mh_run_game() {
             sleep 2
             continue
         fi
+        # the game went on past the message: it was not what stopped it
+        [ "$elapsed" -ge 150 ] && mh_ane_failure "$log" "$offset" && mh_mark_retried "$log" harmless
         return "$code"
     done
 }
