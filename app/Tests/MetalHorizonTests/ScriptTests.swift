@@ -144,6 +144,39 @@ final class ScriptTests: XCTestCase {
     }
 
     /// mh_run_game relaunches once after the Neural Engine failure, then stops on the clean run.
+    /// The native route: Highball's FH6 environment, its own prefix, the 30 cap unless the player chose one.
+    func testNativeDryRunCarriesTheRoute() throws {
+        try touch("native/engine/bin/wine", executable: true, contents: "#!/bin/bash\necho fake native wine\n")
+        try touch("native/engine/lib/libgnutls.30.dylib")
+        try touch("native/renderers/vkd3d/wine/aarch64-windows/d3d12.dll")
+        try touch("native/renderers/kosmickrisp/kosmickrisp_icd.json", contents: "{}")
+        try touch("game/forzahorizon6.exe")
+        try touch("game/.xodus-streaming.msixvc")
+        var env = ["MH_ROUTE": "native", "MH_NATIVE": root.appendingPathComponent("native").path,
+                   "MH_GAME": root.appendingPathComponent("game").path, "MH_XODUS_CLI": "/usr/bin/true",
+                   "MH_XODUS_SERVICE": "/usr/bin/true", "MH_LOGS": root.appendingPathComponent("logs").path, "MH_DRY_RUN": "1"]
+        var (code, out) = try run("metalhorizon-play.sh", env: env)
+        XCTAssertEqual(code, 0, out)
+        XCTAssertTrue(out.contains("WINEPREFIX=\"\(root.appendingPathComponent("game").path)/.metalhorizon-native\""), out)
+        XCTAssertTrue(out.contains("VKD3D_FEATURE_LEVEL=\"12_1\""), out)
+        XCTAssertTrue(out.contains("DXVK_FRAME_RATE=\"30\""), out)
+        XCTAssertTrue(out.contains("HB_PRESENT_PACE_FPS=\"30\""), out)
+        XCTAssertTrue(out.contains("FEX_SMCCHECKS=\"mtrack\""), out)
+        XCTAssertTrue(out.contains("dxgi,d3d11,d3d10core,d3d12,d3d12core=n,b"), out)
+        XCTAssertTrue(out.contains("customVendorId=8086"), out)
+        XCTAssertFalse(out.contains("CX_GRAPHICS_BACKEND"), "no D3DMetal on the native route: \(out)")
+        env["MH_MAX_FPS"] = "45"
+        (code, out) = try run("metalhorizon-play.sh", env: env)
+        XCTAssertTrue(out.contains("DXVK_FRAME_RATE=\"45\""), out)
+        XCTAssertFalse(out.contains("HB_PRESENT_PACE_FPS"), "45 does not divide 60 Hz: no pacing slot")
+        // a native route without its loader stops with the line the diagnosis knows
+        try FileManager.default.removeItem(at: root.appendingPathComponent("native/engine/bin/wine"))
+        env.removeValue(forKey: "MH_DRY_RUN")
+        (code, out) = try run("metalhorizon-play.sh", env: env)
+        XCTAssertNotEqual(code, 0)
+        XCTAssertTrue(Diagnostics.scan(text: out, source: "t").contains { $0.id == "native-loader" }, out)
+    }
+
     func testInvalidProfileIsRecognized() {
         XCTAssertTrue(Diagnostics.scan(text: "Code d'erreur : E:43-1b-4", source: "t").contains { $0.id == "forza-invalid-profile" })
     }

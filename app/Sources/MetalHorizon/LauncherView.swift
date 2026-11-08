@@ -47,6 +47,10 @@ struct LauncherView: View {
                     AttentionList(items: model.attention, copyRosetta: model.copyRosettaCommand, report: model.reportIssue)
                         .padding(.top, 40)
                 }
+                if !model.recentRepairs.isEmpty {
+                    RepairsList(repairs: model.recentRepairs)
+                        .padding(.top, model.attention.isEmpty ? 40 : 16)
+                }
                 Spacer(minLength: 32)
                 footer
             }
@@ -145,6 +149,10 @@ struct LauncherView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
                 .animation(nil, value: model.status)
+
+            if model.edition == .xbox && !model.routeDecision.reason.isEmpty {
+                EngineLine(decision: model.routeDecision)
+            }
         }
     }
 
@@ -415,6 +423,77 @@ struct AttentionList: View {
         case .info: ("info.circle.fill", .secondary)
         }
         return Image(systemName: name).foregroundStyle(color)
+    }
+}
+
+// MARK: - The engine and the Autopilot
+
+/// Which engine the next Play uses, in one line; the reason in the tooltip and in Settings › Graphics.
+struct EngineLine: View {
+    let decision: RouteDecision
+
+    var body: some View {
+        SettingsLink {
+            Label {
+                Text("\(decision.route.title) engine. ").fontWeight(.medium) + Text(decision.route.shortExplanation)
+            } icon: {
+                Image(systemName: decision.route == .native ? "cpu" : "cube.transparent")
+            }
+        }
+        .buttonStyle(.plain)
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .help(decision.reason + " Change it in Settings › Graphics.")
+    }
+}
+
+/// What the Autopilot did in the last day: what it saw and what it changed, newest first.
+struct RepairsList: View {
+    let repairs: [Repair]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Fixed by MetalHorizon")
+                .font(.headline)
+                .padding(.horizontal, 12)
+                .padding(.top, 12)
+                .padding(.bottom, 4)
+            ForEach(Array(repairs.prefix(4).enumerated()), id: \.element.id) { index, repair in
+                if index > 0 { Divider().padding(.leading, 44) }
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Image(systemName: symbol(repair.kind))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 20)
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(repair.title).fontWeight(.semibold)
+                            Spacer(minLength: 8)
+                            Text(repair.date, style: .relative).font(.caption).foregroundStyle(.tertiary)
+                        }
+                        Text(repair.detail)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                    }
+                }
+                .padding(.vertical, 10)
+                .padding(.horizontal, 12)
+            }
+        }
+        .padding(.bottom, 4)
+        .glassPanel()
+        .accessibilityElement(children: .contain)
+    }
+
+    private func symbol(_ kind: Repair.Kind) -> String {
+        switch kind {
+        case .fixed: return "wrench.and.screwdriver"
+        case .reconfigured: return "slider.horizontal.3"
+        case .relaunched: return "arrow.clockwise"
+        case .switchedEngine: return "arrow.triangle.swap"
+        case .note: return "info.circle"
+        }
     }
 }
 

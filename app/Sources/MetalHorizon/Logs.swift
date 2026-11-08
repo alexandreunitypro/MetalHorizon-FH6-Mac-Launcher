@@ -31,15 +31,16 @@ struct LogSession {
 
     /// Writes summary.json once the run is over, with what Diagnostics recognizes in its logs.
     @discardableResult
-    func finish(exitCode: Int32) -> [Finding] {
+    func finish(exitCode: Int32, extra: [String: Any] = [:]) -> [Finding] {
         let findings = Diagnostics.scan(files: [output, game])
-        let info: [String: Any] = [
+        var info: [String: Any] = [
             "kind": kind,
             "started": ISO8601DateFormatter().string(from: started),
             "duration_seconds": Int(Date().timeIntervalSince(started)),
             "exit_code": Int(exitCode),
             "findings": findings.map { ["id": $0.issue.id, "title": $0.issue.title, "evidence": $0.evidence] }
         ]
+        info.merge(extra) { _, new in new }
         if let data = try? JSONSerialization.data(withJSONObject: info, options: [.prettyPrinted, .sortedKeys]) {
             try? data.write(to: summary)
         }

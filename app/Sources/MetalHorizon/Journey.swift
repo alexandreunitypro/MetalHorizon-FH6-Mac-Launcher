@@ -23,7 +23,10 @@ struct NextStep {
 }
 
 extension LauncherModel {
-    private var componentsDone: Bool { setup.componentsReady }
+    /// The engine the next Play uses is installed (the native one, or Blackwell Engine with D3DMetal and the shim).
+    private var componentsDone: Bool {
+        edition == .xbox && routeDecision.route == .native ? setup.componentsReady(for: .native) : setup.componentsReady
+    }
 
     /// Steam is signed in once and the game is in its library, fully downloaded.
     private var steamLibraryDone: Bool { setup.steam.signedInOnce && setup.steamGameCheck.ok }
