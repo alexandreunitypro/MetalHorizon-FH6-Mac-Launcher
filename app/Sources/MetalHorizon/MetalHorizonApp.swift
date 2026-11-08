@@ -952,6 +952,9 @@ final class LauncherModel: ObservableObject {
                     decision.repairs.forEach(RepairLog.record)
                     if decision.disableMetalFX { self.metalFX = false }
                     if decision.syncOff { self.plainSync = true }
+                    if decision.restartXboxService {
+                        NativeEngine.run("/usr/bin/pkill", ["-f", "xodus-service"])
+                    }
                     if decision.reassembleShim {
                         try? Installer.prepareShim(engine: self.setup.engine, d3dmetal: self.setup.d3dmetal)
                     }

@@ -101,6 +101,17 @@ final class AutopilotTests: XCTestCase {
         XCTAssertTrue(d.disableMetalFX)
     }
 
+    func testALicenceTimeoutRestartsTheXboxServiceAndTriesOnce() {
+        var health = RouteHealth()
+        let run = outcome(.native, exit: 143, after: 200, log: "STOP: the Xbox licence request did not answer in 3 minutes (network, or the Xbox service): stopping it.")
+        var d = Autopilot.afterRun(run, health: &health, nativeAvailable: true, facts: m5, preference: .automatic, alreadyRelaunched: false)
+        XCTAssertTrue(d.restartXboxService)
+        XCTAssertEqual(d.relaunch, .native)
+        XCTAssertFalse(health.isBenched(.native), "the network is not the engine's fault")
+        d = Autopilot.afterRun(run, health: &health, nativeAvailable: true, facts: m5, preference: .automatic, alreadyRelaunched: true)
+        XCTAssertNil(d.relaunch)
+    }
+
     func testRepairsAreWrittenDownAndReadBack() {
         let before = RepairLog.all().count
         RepairLog.record(Repair(title: "Test repair", detail: "from AutopilotTests", kind: .fixed))

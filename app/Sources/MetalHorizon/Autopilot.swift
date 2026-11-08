@@ -86,6 +86,7 @@ struct AfterRunDecision {
     var disableMetalFX = false
     var syncOff = false
     var reassembleShim = false
+    var restartXboxService = false
 }
 
 enum Autopilot {
@@ -125,6 +126,19 @@ enum Autopilot {
             decision.repairs.append(Repair(title: "DirectX 12 shim rebuilt",
                                            detail: "The game refused the graphics card (FH205 / FHE21): the shim that presents D3DMetal as an NVIDIA card is put together again.",
                                            kind: .fixed))
+        }
+
+        // The licence never answered: a fresh Xbox service and one more try, on the same engine.
+        if run.has("xodus-licence-timeout") {
+            decision.restartXboxService = true
+            decision.repairs.append(Repair(title: "Xbox service restarted",
+                                           detail: "The licence request got no answer for 3 minutes; the next try starts a fresh xodus-service.",
+                                           kind: .fixed))
+            if !alreadyRelaunched {
+                decision.relaunch = run.route
+                decision.repairs.append(Repair(title: "Game started again", detail: "One more try after the licence request timed out.", kind: .relaunched))
+            }
+            return decision
         }
 
         guard run.engineFailure else { return decision }

@@ -116,19 +116,38 @@ mh_native_first_settings() {
     return 0
 }
 
-# mh_keychain_watch <game log>: while xodus asks for the game's licence, macOS may be showing its Keychain dialog
-# ("xodus-cli wants to use your confidential information stored in Xodus Service"): after a new sign-in, or when the
-# binary changed, the sign-in's Keychain items do not know it yet. The run then waits with nothing on screen but that
-# dialog, which can open behind other windows. Says so once (the app shows the NOTE line), and stops when the game
-# gets past the licence.
+# mh_keychain_watch <game log> [xodus pid pattern]: while xodus asks for the game's licence, two things can hold it:
+# - macOS's Keychain dialog ("xodus wants to use your confidential information stored in Xodus Service"), after a
+#   new sign-in or when the binary changed; it can open behind other windows. Said once (the app shows NOTE lines),
+#   and waited for: it is the player's to answer.
+# - nothing at all: the network or the Xbox licence servers do not answer. Said after 45 s; after 3 minutes the
+#   request is stopped with a line the diagnosis knows, so the run ends instead of waiting for ever (the Autopilot
+#   then restarts the Xbox service and tries once more).
 mh_keychain_watch() {
-    local log="$1" said=0 i
-    for i in $(seq 120); do
-        sleep 3
-        tail -n 1 "$log" 2>/dev/null | grep -q "Requesting the Forza Horizon 6 package license" || { [ $i -gt 5 ] && return 0; continue; }
-        if [ $said = 0 ] && [ $i -ge 3 ] && pgrep -q SecurityAgent; then
-            echo "NOTE: macOS is asking to let xodus use your Xbox sign-in (a Keychain window, maybe behind this one): choose Always Allow. The game starts right after."
-            said=1
+    local log="$1" pattern="${2:-xodus-(cli|login) run}" said_dialog=0 said_slow=0 waited=0 before=0
+    local step="${MH_WATCH_STEP:-3}" slow="${MH_LICENCE_SLOW:-45}" limit="${MH_LICENCE_TIMEOUT:-180}"
+    while sleep "$step"; do
+        if ! tail -n 1 "$log" 2>/dev/null | grep -q "Requesting the Forza Horizon 6 package license"; then
+            [ $waited -gt 0 ] && return 0              # the request was answered: the game goes on
+            before=$((before + step)); [ $before -ge 90 ] && return 0
+            continue
+        fi
+        waited=$((waited + step))
+        if pgrep -qx SecurityAgent; then
+            if [ $said_dialog = 0 ] && [ $waited -ge $((step * 3)) ]; then
+                echo "NOTE: macOS is asking to let xodus use your Xbox sign-in (a Keychain window, maybe behind this one): choose Always Allow. The game starts right after."
+                said_dialog=1
+            fi
+            [ $waited -lt 900 ] && continue      # the player's dialog: up to 15 minutes
+        fi
+        if [ $said_slow = 0 ] && [ $waited -ge "$slow" ]; then
+            echo "NOTE: the Xbox licence servers have not answered for 45 s: check the network. MetalHorizon keeps waiting up to 3 minutes."
+            said_slow=1
+        fi
+        if [ $waited -ge "$limit" ]; then
+            echo "STOP: the Xbox licence request did not answer in 3 minutes (network, or the Xbox service): stopping it."
+            pkill -f "$pattern" 2>/dev/null
+            return 0
         fi
     done
 }

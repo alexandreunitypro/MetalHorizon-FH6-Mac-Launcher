@@ -177,6 +177,34 @@ final class ScriptTests: XCTestCase {
         XCTAssertTrue(Diagnostics.scan(text: out, source: "t").contains { $0.id == "native-loader" }, out)
     }
 
+    /// A licence request nobody answers ends the run with the line the diagnosis knows, and stops the xodus process.
+    func testLicenceRequestThatNeverAnswersIsStopped() throws {
+        let log = root.appendingPathComponent("game.log")
+        try "Requesting the Forza Horizon 6 package license…\n".write(to: log, atomically: true, encoding: .utf8)
+        let marker = "mh-test-xodus-\(UUID().uuidString.prefix(8))"
+        let sleeper = Process()
+        sleeper.executableURL = URL(fileURLWithPath: "/bin/bash")
+        sleeper.arguments = ["-c", "exec -a \(marker) sleep 60"]
+        try sleeper.run()
+        let script = ". '\(resources.appendingPathComponent("metalhorizon-common.sh").path)'; mh_keychain_watch '\(log.path)' '\(marker)'"
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/bash")
+        task.arguments = ["-c", script]
+        task.environment = ["PATH": "/usr/bin:/bin", "MH_WATCH_STEP": "1", "MH_LICENCE_SLOW": "2", "MH_LICENCE_TIMEOUT": "4"]
+        let pipe = Pipe()
+        task.standardOutput = pipe
+        try task.run()
+        let out = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        task.waitUntilExit()
+        sleeper.waitUntilExit()
+        if !out.contains("Keychain") {   // a real Keychain dialog on this Mac would make the watch wait for the player
+            XCTAssertTrue(out.contains("NOTE: the Xbox licence servers have not answered"), out)
+            XCTAssertTrue(out.contains("STOP: the Xbox licence request did not answer"), out)
+            XCTAssertTrue(Diagnostics.scan(text: out, source: "t").contains { $0.id == "xodus-licence-timeout" })
+            XCTAssertNotEqual(sleeper.terminationStatus, 0, "the stuck xodus process is stopped")
+        }
+    }
+
     func testInvalidProfileIsRecognized() {
         XCTAssertTrue(Diagnostics.scan(text: "Code d'erreur : E:43-1b-4", source: "t").contains { $0.id == "forza-invalid-profile" })
     }
