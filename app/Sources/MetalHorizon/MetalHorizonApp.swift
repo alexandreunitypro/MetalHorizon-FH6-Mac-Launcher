@@ -170,7 +170,7 @@ struct MetalHorizonApp: App {
     }
 }
 
-enum Activity { case idle, signIn, install, download, game, steam }
+enum Activity { case idle, signIn, install, download, game, steam, preparing }
 
 enum LogView: String, CaseIterable, Identifiable {
     case activity, game
@@ -213,6 +213,9 @@ final class LauncherModel: ObservableObject {
     @Published var maxFPS = 0 {
         didSet { settingsStore().set(maxFPS, forKey: SettingKey.maxFPS) }
     }
+    @Published var ownership = XboxOwnership.purchase {
+        didSet { settingsStore().set(ownership.rawValue, forKey: SettingKey.ownership) }
+    }
     @Published var plainSync = false {
         didSet { settingsStore().set(plainSync, forKey: SettingKey.plainSync) }
     }
@@ -223,6 +226,11 @@ final class LauncherModel: ObservableObject {
     @Published var routeDecision = RouteDecision(route: .d3dmetal, reason: "")
     /// What the Autopilot did in the last day (RepairLog).
     @Published var recentRepairs: [Repair] = []
+    /// What the Doctor can fix with the player's click (moving a folder, quitting an app, a password).
+    @Published var pendingFixes: [PendingFix] = []
+    private var doctorState = DoctorState.load()
+    private var doctorTimer: Timer?
+    private var examining = false
     @Published var autoRetry = true {
         didSet { settingsStore().set(autoRetry, forKey: SettingKey.autoRetry) }
     }
@@ -294,6 +302,7 @@ final class LauncherModel: ObservableObject {
         autoRetry = saved.autoRetry
         engineRoute = saved.engineRoute
         plainSync = saved.plainSync
+        ownership = saved.ownership
         loginObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didTerminateApplicationNotification,
             object: nil,
@@ -313,9 +322,21 @@ final class LauncherModel: ObservableObject {
             offerCrashReport(pending)
         }
         startSteamPolling()
-        // Blackwell Engine and D3DMetal install by themselves (D3DMetal after Apple's licence is accepted).
+        // Blackwell Engine and D3DMetal install by themselves (D3DMetal after Apple's licence is accepted); then the
+        // Doctor looks at everything once, and again every quarter of an hour while nothing runs.
         if ProcessInfo.processInfo.environment["MH_SNAPSHOT"] == nil && !showWelcome {
-            Task { await self.installComponents() }
+            Task {
+                await self.installComponents()
+                await self.examine(.launch)
+            }
+        }
+        if ProcessInfo.processInfo.environment["MH_SNAPSHOT"] == nil {
+            doctorTimer = Timer.scheduledTimer(withTimeInterval: 900, repeats: true) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, !self.isBusy else { return }
+                    await self.examine(.idle)
+                }
+            }
         }
     }
 
@@ -351,7 +372,8 @@ final class LauncherModel: ObservableObject {
     var setup: Setup {
         Setup(edition: edition, gameDirectory: gameDirectory, steamPrefix: steamPrefix, engineDirectory: engineDirectory,
               d3dmetalDirectory: d3dmetalDirectory, metalHUD: metalHUD, controllerMode: controllerMode,
-              metalFX: metalFX, maxFPS: maxFPS, autoRetry: autoRetry, engineRoute: engineRoute, plainSync: plainSync)
+              metalFX: metalFX, maxFPS: maxFPS, autoRetry: autoRetry, engineRoute: engineRoute, plainSync: plainSync,
+              ownership: ownership)
     }
     var isBusy: Bool { activity != .idle }
     var canDownload: Bool { !isBusy && !gameDirectory.isEmpty && edition == .xbox }
@@ -441,6 +463,116 @@ final class LauncherModel: ObservableObject {
 
     /// Installs what the edition is missing (its Blackwell Engine, then D3DMetal once Apple's licence is accepted) and
     /// assembles the shim from that engine.
+    // MARK: - The Doctor
+
+    /// Looks at everything the Doctor knows at a moment, applies what it may by itself, and shows what needs a click.
+    @discardableResult
+    func examine(_ moment: DoctorMoment) async -> Examination {
+        guard !examining else { return Examination() }
+        examining = true
+        defer { examining = false }
+        let current = setup
+        let account = accountSaved
+        let patient = await Task.detached(priority: .userInitiated) { () -> Patient in
+            let edition = current.edition
+            let runs = LogStore.sessions().filter { s in
+                edition == .steam ? s.kind.hasPrefix("steam") : !s.kind.hasPrefix("steam")
+            }.prefix(12).map(RunRecord.init)
+            let location = Diagnostics.appLocation
+            let needsNetwork = (moment == .beforePlay || moment == .afterAction) && edition == .xbox
+            let net = needsNetwork ? Sys.reachMicrosoft() : (online: true, skew: nil)
+            return Patient(setup: current, facts: .current, moment: moment, runs: Array(runs),
+                           gameRunning: Sys.pgrep("forzahorizon6\\.exe"),
+                           serviceRunning: Sys.pgrep("xodus-service"),
+                           serviceSocket: fileExists("/private/tmp/xodus-runtime-test/xodus.sock"),
+                           accountSaved: account, rosetta: Diagnostics.rosettaInstalled,
+                           freeBytes: Diagnostics.freeSpace(at: edition == .steam ? current.steamPrefixPath : current.gameDirectory),
+                           appTranslocated: location.translocated, appQuarantined: location.quarantined,
+                           appPath: Bundle.main.bundlePath,
+                           online: needsNetwork ? net.online : nil, clockSkew: net.skew,
+                           steamNativeRunning: edition == .steam && Diagnostics.nativeSteamRunning())
+        }.value
+        var state = doctorState
+        let exam = await Doctor.examine(patient, actions: doctorActions, state: &state)
+        doctorState = state
+        state.save()
+        exam.repairs.forEach(RepairLog.record)
+        recentRepairs = RepairLog.recent()
+        // the one-click fixes: those of the ailments looked at now are replaced, the others stay until their moment
+        let lookedAt = Set(Doctor.catalogue.filter { $0.moments.contains(moment) }.map(\.id))
+        pendingFixes = pendingFixes.filter { !lookedAt.contains($0.id) } + exam.pending
+        if let last = exam.repairs.last, !isBusy { status = "MetalHorizon: \(last.title)." }
+        refreshChecks()
+        var result = exam
+        if patient.online == false { result.blocker = "offline" }
+        return result
+    }
+
+    /// Runs a one-click fix, then looks again.
+    func applyFix(_ fix: PendingFix) {
+        Task {
+            status = "\(fix.button)…"
+            let outcome = await fix.action()
+            status = outcome
+            pendingFixes.removeAll { $0.id == fix.id }
+            await examine(.idle)
+        }
+    }
+
+    /// What the Doctor may do, through the model so the window follows.
+    private var doctorActions: DoctorActions {
+        DoctorActions(
+            installComponent: { [weak self] id in try await self?.installComponent(id) },
+            setMetalFX: { [weak self] v in self?.metalFX = v },
+            setPlainSync: { [weak self] v in self?.plainSync = v },
+            setMaxFPS: { [weak self] v in self?.maxFPS = v },
+            setHUD: { [weak self] v in self?.metalHUD = v },
+            setControllerMode: { [weak self] v in self?.controllerMode = v },
+            setGameDirectory: { [weak self] v in self?.gameDirectory = v },
+            setEngineRoute: { [weak self] v in self?.engineRoute = v },
+            signInAgain: { [weak self] in self?.connectMicrosoft() },
+            startDownload: { [weak self] in self?.download() },
+            openURL: { NSWorkspace.shared.open($0) },
+            relaunchApp: { [weak self] path in self?.moveToApplications(from: path) })
+    }
+
+    /// One component, installed (or installed again) on its own, with the licence and progress of a normal install.
+    func installComponent(_ id: String) async throws {
+        guard let component = Component.named(id) else { return }
+        try await Installer.install(component, confirm: { [weak self] license in
+            await self?.askLicense(license) ?? false
+        }, progress: { [weak self] fraction, text in
+            Task { @MainActor in self?.installFraction = fraction; self?.status = text }
+        })
+        installFraction = nil
+        if NativeEngine.filesPresent && NativeEngine.loaderPresent && !NativeEngine.linked { try NativeEngine.linkLoader() }
+        let current = setup
+        if id != "engine-native" && id != "wineloader",
+           fileExists(current.engine + "/renderers/tsshim/x86_64-windows/d3d12.dll"), fileExists(current.d3dmetal + "/wine/x86_64-windows/d3d12.dll") {
+            try Installer.prepareShim(engine: current.engine, d3dmetal: current.d3dmetal)
+        }
+    }
+
+    /// Moves MetalHorizon from where macOS translocated it (or Downloads) to /Applications and opens it there.
+    func moveToApplications(from path: String) {
+        let original = Diagnostics.appLocation.path   // the real location behind a translocated copy
+        let source = fileExists(original) ? original : path
+        let target = "/Applications/MetalHorizon.app"
+        do {
+            if fileExists(target) { try FileManager.default.trashItem(at: URL(fileURLWithPath: target), resultingItemURL: nil) }
+            try FileManager.default.moveItem(atPath: source, toPath: target)
+            Sys.removeQuarantine(target)
+            RepairLog.record(Repair(title: "MetalHorizon moved to Applications", detail: "From \(Setup.tildePath(source)).", kind: .fixed))
+            let config = NSWorkspace.OpenConfiguration()
+            config.createsNewApplicationInstance = true
+            NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: target), configuration: config) { _, _ in
+                DispatchQueue.main.async { NSApp.terminate(nil) }
+            }
+        } catch {
+            status = "MetalHorizon could not be moved to Applications: \(error). Move it in the Finder."
+        }
+    }
+
     /// Whether this Mac's next Play may use the native engine, so its pieces are worth installing now.
     private var wantsNative: Bool {
         guard edition == .xbox, !nativeInstallFailed else { return false }
@@ -623,6 +755,7 @@ final class LauncherModel: ObservableObject {
             try? stop.run()
         }
         refreshSavedAccountStatus(continueAfterSignIn: connected)
+        if !connected { Task { await examine(.afterAction) } }   // a wrong clock or no network fails a sign-in too
     }
 
     /// The helper's end states: the sign-in is over whether or not its window is still open.
@@ -791,6 +924,25 @@ final class LauncherModel: ObservableObject {
                 startGame(route: .d3dmetal)
                 return
             }
+            // The Doctor before Play: what it can repair, repaired; and the network, which the licence needs at
+            // every start (a Game Pass lease even more): a minute of waiting for it rather than a failed start.
+            activity = .preparing
+            let exam = await examine(.beforePlay)
+            if exam.blocker == "offline" {
+                var online = false
+                for second in stride(from: 60, to: 0, by: -5) {
+                    status = "Waiting for the network (\(second) s): Microsoft checks the game's licence at every start."
+                    try? await Task.sleep(nanoseconds: 5_000_000_000)
+                    online = await Task.detached { Sys.reachMicrosoft().online }.value
+                    if online { break }
+                }
+                if !online {
+                    activity = .idle
+                    status = "No connection to Microsoft's licence server, so the game cannot start. Connect to the internet and press Play."
+                    return
+                }
+            }
+            activity = .idle
             var route = setup.routeDecision().route
             if route == .native && !setup.componentsReady(for: .native) { route = .d3dmetal }
             guard setup.gameCheck.ok, setup.componentsReady(for: route) else {
@@ -962,10 +1114,15 @@ final class LauncherModel: ObservableObject {
                     if let last = decision.repairs.last, relaunch == nil { self.status += " MetalHorizon: \(last.title)." }
                 }
                 self.runRoute = nil
+                // the Doctor reads the run too (caches, memory, the prefix, the service...), before any relaunch
+                let failedAction = logName != "play" && logName != "steam-play" && code != 0
+                if logName == "play" || logName == "steam-play" || failedAction {
+                    Task { await self.examine(failedAction ? .afterAction : .afterRun) }
+                }
                 if let next = relaunch {
                     self.relaunchedThisPlay = true
                     self.status = "The game stopped early; MetalHorizon starts it again\(next == route ? "" : " on the \(next.title) engine")…"
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
                         guard let self, !self.isBusy else { return }
                         self.startGame(route: next)
                     }

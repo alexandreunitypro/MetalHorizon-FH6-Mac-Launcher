@@ -68,11 +68,15 @@ extension LauncherModel {
             }
             if !accountSaved {
                 return NextStep(action: .signIn, title: "Sign In with Microsoft", symbol: "person.crop.circle",
-                                hint: "On Microsoft's own page. MetalHorizon never sees your password.")
+                                hint: ownership == .gamePass
+                                    ? "With the account that has PC Game Pass or Game Pass Ultimate, on Microsoft's own page. MetalHorizon never sees your password."
+                                    : "On Microsoft's own page. MetalHorizon never sees your password.")
             }
             if !setup.gameCheck.ok {
                 return NextStep(action: .download, title: "Download the Game", symbol: "icloud.and.arrow.down",
-                                hint: "About 160 GB into \(Setup.tildePath(gameDirectory)). Your account must own the game.")
+                                hint: ownership == .gamePass
+                                    ? "About 160 GB into \(Setup.tildePath(gameDirectory)). Your Game Pass plan must include PC games."
+                                    : "About 160 GB into \(Setup.tildePath(gameDirectory)). Your account must own the game.")
             }
         case .steam:
             if !setup.steam.installed {
@@ -115,6 +119,7 @@ extension LauncherModel {
         case .download: return "Downloading…"
         case .game: return "Playing"
         case .steam: return "Steam Is Working…"
+        case .preparing: return "Getting Ready…"
         }
     }
 

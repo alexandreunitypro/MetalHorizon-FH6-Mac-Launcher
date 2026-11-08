@@ -22,6 +22,13 @@ on **Blackwell Engine Native**: Wine for arm64 with FEX and vkd3d-proton on Kosm
 route with MetalHorizon's Xbox patches. A steady 30 frames a second, where D3DMetal under Rosetta reaches up to 50
 with a short hitch about once a second. MetalHorizon picks the engine by itself (Settings › Graphics to choose).
 
+**PC Game Pass** works too: choose it when MetalHorizon first opens; Microsoft's licence server gives Game Pass
+members the game at every start, as the Xbox app does.
+
+**The Doctor**: MetalHorizon repairs itself. More than forty known problems (damaged components, the Xbox service,
+the network and the clock, a moved game folder, a full disk, memory, the Wine prefix...), each with treatments tried
+in order, automatically when it is safe, with one click when it touches your files.
+
 **The Autopilot** checks and repairs before every Play, reads every run, relaunches a failed start once, moves the
 game to the other engine after two failures, turns off an option that crashed it, and shows everything it did under
 *Fixed by MetalHorizon*. It never touches your saves, your sign-in or the game's files.

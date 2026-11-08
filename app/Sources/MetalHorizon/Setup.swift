@@ -23,6 +23,19 @@ enum SettingKey {
     static let welcomeShown = "metalhorizon.welcomeShown"
     static let engineRoute = "metalhorizon.engineRoute"
     static let plainSync = "metalhorizon.plainSync"
+    static let ownership = "metalhorizon.xboxOwnership"
+}
+
+/// How the player has the Xbox / Microsoft Store edition: bought, or through a Game Pass subscription. Technically the
+/// same copy (product 9NR1R1XWLCNB, the same package and the same xodus path): at every start Microsoft's licence server
+/// hands xodus a licence for a purchase, or a lease for a PC Game Pass or Ultimate member. What differs is what can go
+/// wrong (a subscription that lapsed or does not include PC games, a lease that needs the internet at each start) and
+/// how MetalHorizon explains and handles it.
+enum XboxOwnership: String, CaseIterable, Identifiable {
+    case purchase, gamePass
+    var id: String { rawValue }
+    var title: String { self == .purchase ? "Bought on the Microsoft Store or Xbox" : "PC Game Pass or Game Pass Ultimate" }
+    var shortTitle: String { self == .purchase ? "Xbox" : "Game Pass" }
 }
 
 /// Which copy of the game: the Xbox / Microsoft Store one (xodus signs in and downloads it) or the Steam one
@@ -95,6 +108,7 @@ struct Setup {
     var autoRetry = true
     var engineRoute = EngineRoute.automatic
     var plainSync = false           // Wine's plain synchronization instead of msync (the Autopilot sets it after an msync failure)
+    var ownership = XboxOwnership.purchase
 
     static func load() -> Setup {
         let defaults = settingsStore()
@@ -111,6 +125,7 @@ struct Setup {
         setup.autoRetry = defaults.object(forKey: SettingKey.autoRetry) as? Bool ?? true
         setup.engineRoute = EngineRoute(rawValue: defaults.string(forKey: SettingKey.engineRoute) ?? "") ?? .automatic
         setup.plainSync = defaults.bool(forKey: SettingKey.plainSync)
+        setup.ownership = XboxOwnership(rawValue: defaults.string(forKey: SettingKey.ownership) ?? "") ?? .purchase
         return setup
     }
 

@@ -46,9 +46,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.games</string>
     <key>NSHighResolutionCapable</key><true/>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
 </dict>
 </plist>
 PLIST
+cp icon/AppIcon.icns "$RES/AppIcon.icns"   # the app's icon (icon/make-icon.swift makes it from icon/AppIcon-source.jpg)
 # Microsoft's sign-in page needs xodus-cli to run as an app of its own (it opens a web view).
 LOGIN="$RES/Xodus Login.app"
 mkdir -p "$LOGIN/Contents/MacOS"

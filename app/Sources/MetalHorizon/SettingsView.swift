@@ -64,6 +64,15 @@ private struct GeneralSettings: View {
             }
             Section("Game") {
                 if model.edition == .xbox {
+                    Picker("You have the game", selection: $model.ownership) {
+                        ForEach(XboxOwnership.allCases) { Text($0.title).tag($0) }
+                    }
+                    if model.ownership == .gamePass {
+                        Text("Game Pass gives a licence at every start: the Mac needs the internet when you press Play, and the plan must include PC games (PC Game Pass or Ultimate).")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     CheckRow(title: "Game folder", check: model.setup.gameCheck, button: "Choose…", action: model.chooseGameDirectory)
                 } else {
                     CheckRow(title: "Steam", check: model.setup.steamClientCheck)

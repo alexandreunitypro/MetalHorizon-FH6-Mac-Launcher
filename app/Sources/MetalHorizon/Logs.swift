@@ -56,6 +56,10 @@ struct SessionInfo: Identifiable {
     let bytes: Int64
     let exitCode: Int?
     let findings: [String]
+    var duration: Int? = nil        // seconds (summary.json)
+    var route: String? = nil        // "native" or "d3dmetal" for a Play run
+    var userStopped = false         // Stop or Force Quit
+    var evidence: [String: String] = [:]   // finding id -> the line that showed it
 }
 
 enum LogStore {
@@ -89,12 +93,21 @@ enum LogStore {
             }
             var exitCode: Int?
             var findings: [String] = []
+            var info = SessionInfo(id: name, directory: dir, kind: kind, date: date, bytes: bytes, exitCode: nil, findings: [])
             if let data = fm.contents(atPath: dir.appendingPathComponent("summary.json").path),
                let summary = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                 exitCode = summary["exit_code"] as? Int
-                findings = (summary["findings"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String }
+                let list = summary["findings"] as? [[String: Any]] ?? []
+                findings = list.compactMap { $0["id"] as? String }
+                info = SessionInfo(id: name, directory: dir, kind: kind, date: date, bytes: bytes, exitCode: exitCode, findings: findings,
+                                   duration: summary["duration_seconds"] as? Int,
+                                   route: (summary["route"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+                                   userStopped: summary["user_stopped"] as? Bool ?? false,
+                                   evidence: Dictionary(list.compactMap { item in
+                                       (item["id"] as? String).map { ($0, item["evidence"] as? String ?? "") }
+                                   }, uniquingKeysWith: { a, _ in a }))
             }
-            return SessionInfo(id: name, directory: dir, kind: kind, date: date, bytes: bytes, exitCode: exitCode, findings: findings)
+            return info
         }.sorted { $0.date > $1.date }
     }
 
