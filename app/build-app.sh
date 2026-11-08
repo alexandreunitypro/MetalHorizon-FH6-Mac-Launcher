@@ -28,6 +28,7 @@ for script in metalhorizon-common.sh metalhorizon-play.sh metalhorizon-steam.sh 
 done
 [ -f components.json ] || { echo "STOP: no app/components.json (bash app/update-components.sh)"; exit 1; }
 cp components.json "$RES/components.json"
+cp Resources/fh6-native-UserConfigSelections.xml "$RES/"   # the native route's first-start graphics settings
 cp "$XODUS_CLI" "$RES/xodus-cli"; cp "$XODUS_SERVICE" "$RES/xodus-service"
 chmod 755 "$RES/xodus-cli" "$RES/xodus-service"
 cat > "$APP/Contents/Info.plist" <<PLIST

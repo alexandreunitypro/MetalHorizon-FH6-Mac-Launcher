@@ -365,7 +365,18 @@ enum Diagnostics {
             "preflight": preflight(setup).map { row($0.title, $0.check) },
             "components": Component.all().map { ["id": $0.id, "version": $0.version, "installed": $0.installedVersion ?? "no"] },
             "options": ["metal_hud": setup.metalHUD, "controllers": setup.controllerMode.rawValue, "metalfx": setup.metalFX,
-                        "max_fps": setup.maxFPS, "auto_retry": setup.autoRetry],
+                        "max_fps": setup.maxFPS, "auto_retry": setup.autoRetry, "engine_route": setup.engineRoute.rawValue,
+                        "plain_sync": setup.plainSync],
+            "engine": {
+                let facts = MachineFacts.current
+                let health = RouteHealth.load()
+                let decision = setup.routeDecision(facts: facts, health: health)
+                let native = NativeEngine.check(facts: facts)
+                return ["next_play": decision.route.rawValue, "reason": decision.reason,
+                        "native": ["ok": native.ok, "detail": native.text, "loader_linked": NativeEngine.linked],
+                        "native_kept_aside": health.isBenched(.native), "native_failures_last_day": health.recentFailures(.native),
+                        "d3dmetal_failures_last_day": health.recentFailures(.d3dmetal)] as [String: Any]
+            }(),
             "recent_sessions": LogStore.sessions().prefix(8).map { s -> [String: Any] in
                 ["id": s.id, "kind": s.kind, "exit_code": s.exitCode as Any? ?? NSNull(), "findings": s.findings]
             }
@@ -406,7 +417,8 @@ enum Diagnostics {
                 copyRedacted(session.directory.appendingPathComponent(file), as: "\(session.id)-\(file)")
             }
         }
-        for name in ["xodus-service.log", "steam-window.log", "steam-install.log", "steam-prefix.log", "updater.log"] {
+        for name in ["xodus-service.log", "steam-window.log", "steam-install.log", "steam-prefix.log", "updater.log",
+                     "repairs.log", "repairs.json"] {
             copyRedacted(logDirectory.appendingPathComponent(name), as: name)
         }
         let crashes = MCPServer.recentCrashSummaries(limit: 3)
