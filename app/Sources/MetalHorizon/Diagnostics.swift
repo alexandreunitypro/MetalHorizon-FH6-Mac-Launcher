@@ -193,7 +193,7 @@ enum Diagnostics {
 
         // Xbox edition
         KnownIssue(id: "xodus-service-down", title: "xodus-service did not start",
-                   patterns: [#"xodus-service did not start"#],
+                   patterns: [#"xodus-service did not start"#, #"xodus-service\) did not start"#],
                    explanation: "xodus-service holds the Xbox sign-in and gives the game its tokens. Without it the game cannot sign in, and it may close right away.",
                    fix: "Click Sign In Again…; when macOS asks to let xodus-service use the 'Xodus Service' Keychain item, choose Always Allow. If the app runs from Downloads, move it to Applications first.",
                    edition: .xbox),
