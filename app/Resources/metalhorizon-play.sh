@@ -75,6 +75,14 @@ mkdir -p "$PREFIX/drive_c/highball/logs" "$LOGS" "$(dirname "$GAME_LOG")" 2>/dev
 # xodus-service holds the Microsoft account and answers the game's Xbox token requests; without it the game
 # says "Cloud save synchronization failed". `xodus-cli run` does not start it.
 RT="$XODUS_RUNTIME_DIR"
+# A service left running by an older MetalHorizon keeps its bugs (the 400 on Xbox user tokens before 1.0.2), and one
+# whose log already shows that refusal keeps the refused ticket: either is replaced by a fresh one from this app.
+if pgrep -qf xodus-service && ! pgrep -qf 'forzahorizon6\.exe'; then
+    if [ "$XSERVICE" -nt "$RT/xodus.sock" ] || grep -q "Failed to authenticate Xbox user" "$LOGS/xodus-service.log" 2>/dev/null; then
+        echo "restarting the Xbox service (an older one, or one Xbox had refused, was still running)"
+        pkill -f xodus-service 2>/dev/null; sleep 1; rm -f "$RT/xodus.sock"
+    fi
+fi
 if [ -S "$RT/xodus.sock" ] && pgrep -qf xodus-service; then
     echo "xodus-service already running"
 else
