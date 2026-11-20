@@ -196,6 +196,11 @@ enum Diagnostics {
                    fix: "Export the diagnostics and open an issue; the exception's name is in the evidence.", severity: .warning),
 
         // Xbox edition
+        KnownIssue(id: "device-ticket-refused", title: "Microsoft refused this Mac's device ticket",
+                   patterns: [#"The device ticket could not be renewed"#],
+                   explanation: "Every Xbox request starts with Microsoft's ticket exchange, which takes this Mac's device ticket. Microsoft refused it, and renewing it from the device key failed too, so the game got no sign-in (Initialization Failed, E:0-c2-4). Since 1.0.4 the Xbox service renews a refused device ticket by itself; this line says that renewal failed as well.",
+                   fix: "Check the Mac's connection and its clock (System Settings › General › Date & Time, set automatically), then Sign In Again (Settings › General). If it stays, send the diagnostics (Activity › Export Diagnostics).",
+                   edition: .xbox),
         KnownIssue(id: "licence-token-failed", title: "The game's licence token was not issued (VIP, Car Pass, expansions)",
                    patterns: [#"Licence token request failed"#, #"Licence token request did not finish"#, #"refused a licence token"#],
                    explanation: "The game asks the Xbox service for a licence token and hands it to Forza's servers, which read from it what your account owns: the VIP membership, the Car Pass and the expansions of a Premium edition. This time the token was not issued (the line says why), so the game may show them as not owned.",

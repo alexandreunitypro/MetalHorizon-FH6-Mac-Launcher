@@ -17,6 +17,9 @@ game, and in the game no VIP membership, no Car Pass cars and no expansions (Met
 - proto.rs: the unimplemented protobuf framing refuses instead of panicking.
 - main.rs: --latest-version <content id>, the version Microsoft publishes for the game's package (authenticated package
   service, http://update.xboxlive.com), so MetalHorizon can offer an update to an outdated game.
+- device.rs: when Microsoft's ticket exchange refuses, the device ticket is renewed once from the stored device key
+  (as Ferestre does since icex/xodus e35bde1) and the request tried again, in the service and in --check; the renewed
+  ticket stays in memory (nothing written to the Keychain).
 
 diff -ruN a/crates/xodus/proto/xodus/common.proto b/crates/xodus/proto/xodus/common.proto
 --- a/crates/xodus/proto/xodus/common.proto	2026-11-20 12:58:24
@@ -930,7 +933,7 @@ diff -ruN a/crates/xodus-service/src/connection/proto.rs b/crates/xodus-service/
  }
 diff -ruN a/crates/xodus-service/src/connection/router.rs b/crates/xodus-service/src/connection/router.rs
 --- a/crates/xodus-service/src/connection/router.rs	2026-11-20 12:58:24
-+++ b/crates/xodus-service/src/connection/router.rs	2026-11-20 13:17:14
++++ b/crates/xodus-service/src/connection/router.rs	2026-11-20 13:27:02
 @@ -1,12 +1,19 @@
  use std::sync::Arc;
  
@@ -952,7 +955,17 @@ diff -ruN a/crates/xodus-service/src/connection/router.rs b/crates/xodus-service
  pub async fn route(
      mut socket: tokio::net::UnixStream,
      token: CancellationToken,
-@@ -24,7 +31,13 @@
+@@ -16,7 +23,8 @@
+     let cred = socket.peer_cred().ok().and_then(|cred| cred.pid());
+     tracing::debug!("Connection from pid {cred:?}");
+ 
+-    let mut context = SimpleContext::new(device_token, tokens);
++    // the device ticket renewed in this service, if Microsoft refused the one it started with
++    let mut context = SimpleContext::new(crate::device::current(&device_token), tokens);
+     loop {
+         let mut read_magic = [0; 4];
+         if token.is_cancelled() {
+@@ -24,7 +32,13 @@
          }
          let read = socket.read_exact(&mut read_magic).await;
          if let Err(err) = read {
@@ -967,7 +980,7 @@ diff -ruN a/crates/xodus-service/src/connection/router.rs b/crates/xodus-service
              return;
          }
  
-@@ -32,14 +45,158 @@
+@@ -32,14 +46,158 @@
          let res = match magic {
              crate::XML_MAGIC => super::xml::handle(&mut socket, &mut context).await,
              crate::PROTO_MAGIC => super::proto::handle(&mut socket, &mut context).await,
@@ -1130,7 +1143,7 @@ diff -ruN a/crates/xodus-service/src/connection/router.rs b/crates/xodus-service
  }
 diff -ruN a/crates/xodus-service/src/connection/xml.rs b/crates/xodus-service/src/connection/xml.rs
 --- a/crates/xodus-service/src/connection/xml.rs	2026-11-20 12:58:24
-+++ b/crates/xodus-service/src/connection/xml.rs	2026-11-20 13:17:14
++++ b/crates/xodus-service/src/connection/xml.rs	2026-11-20 13:27:02
 @@ -246,23 +246,37 @@
      context: &mut SimpleContext,
  ) -> tokio::io::Result<()> {
@@ -1175,7 +1188,7 @@ diff -ruN a/crates/xodus-service/src/connection/xml.rs b/crates/xodus-service/sr
      socket.write_all(&data).await
  }
  
-@@ -303,6 +317,153 @@
+@@ -303,6 +317,168 @@
      )
  }
  
@@ -1286,15 +1299,30 @@ diff -ruN a/crates/xodus-service/src/connection/xml.rs b/crates/xodus-service/sr
 +    };
 +    let device_token = context.device_token.as_ref().unwrap().clone();
 +
-+    let xsts = match xodus::api::xbox::try_run_with_signer(
++    let first = xodus::api::xbox::try_run_with_signer(
 +        &context.client,
 +        device_token,
-+        user_token,
++        user_token.clone(),
 +        &relying_party,
 +        Some(&SIGNER),
 +    )
-+    .await
-+    {
++    .await;
++    // Microsoft's ticket exchange refused: the device ticket is renewed once from the stored device key and the
++    // request tried again (crate::device). A refusal of the user himself fails the same way the second time.
++    let attempt = match first {
++        Err(err) if crate::device::worth_renewing(&err) => match crate::device::renew(&context.client, context.tokens()).await {
++            Ok(renewed) => {
++                tracing::warn!("Microsoft's ticket exchange failed ({err}); trying again with a renewed device ticket");
++                xodus::api::xbox::try_run_with_signer(&context.client, renewed, user_token, &relying_party, Some(&SIGNER)).await
++            }
++            Err(why) => {
++                tracing::warn!("The device ticket could not be renewed: {why}");
++                Err(err)
++            }
++        },
++        other => other,
++    };
++    let xsts = match attempt {
 +        Ok(xsts) => xsts,
 +        Err(err) => {
 +            // said once per request in the log the app reads; the game gets an empty answer, not a dead service
@@ -1329,7 +1357,7 @@ diff -ruN a/crates/xodus-service/src/connection/xml.rs b/crates/xodus-service/sr
  pub async fn parse_message(
      context: &mut SimpleContext,
      message_type: XodusMessageType,
-@@ -399,144 +560,35 @@
+@@ -399,144 +575,35 @@
          }
          XodusMessageType::XstsTokenRequest => {
              let req = quick_xml::de::from_str::<XSTSTokenRequest>(std::str::from_utf8(&buffer)?)?;
@@ -1496,18 +1524,109 @@ diff -ruN a/crates/xodus-service/src/connection/xml.rs b/crates/xodus-service/sr
          }
          _ => Err("Unimplemented".into()),
      }
+diff -ruN a/crates/xodus-service/src/device.rs b/crates/xodus-service/src/device.rs
+--- a/crates/xodus-service/src/device.rs	1970-01-01 01:00:00
++++ b/crates/xodus-service/src/device.rs	2026-11-20 13:27:02
+@@ -0,0 +1,85 @@
++//! The device ticket, renewed when Microsoft refuses it.
++//!
++//! Every Xbox request starts with Microsoft's ticket exchange, which takes this Mac's device ticket along with the
++//! user's. When Microsoft stops accepting the device ticket (it aged, or was revoked), every request fails, the game
++//! says Initialization Failed (E:0-c2-4), and signing in again does not help: the user was never the problem. Ferestre
++//! renews a rejected device ticket once from the device key the sign-in stored (icex/xodus e35bde1); so does this
++//! service, without any user step. The renewed ticket is kept in memory for this service only: nothing is written to
++//! the Keychain, so no new macOS window can appear in the middle of a game.
++use xodus::models::secrets::{LegacyToken, Token};
++use xodus::models::soap::BodyContent;
++use xodus::tokens::TokenManager;
++
++static RENEWED: std::sync::RwLock<Option<LegacyToken>> = std::sync::RwLock::new(None);
++
++/// The device ticket to use: the one renewed in this service, else the one it started with.
++pub fn current(started_with: &LegacyToken) -> LegacyToken {
++    RENEWED
++        .read()
++        .ok()
++        .and_then(|renewed| renewed.clone())
++        .unwrap_or_else(|| started_with.clone())
++}
++
++/// Whether a failed sign-in is worth one more try with a renewed device ticket: Microsoft's ticket exchange (the step
++/// that takes the device ticket) refused or failed. Xbox's own refusals of the account (XErr) are not.
++pub fn worth_renewing(error: &str) -> bool {
++    error.contains("ticket exchange")
++}
++
++/// A fresh device ticket from Microsoft, with the device key the sign-in stored: no user step, nothing written.
++pub async fn renew(client: &reqwest::Client, tokens: &TokenManager) -> Result<LegacyToken, String> {
++    let license = tokens
++        .get_device_license()
++        .map_err(|_| "the stored device credentials cannot be read".to_string())?;
++    let sp = xodus::licensing::splicense::SPLicense::parse_base64(&license.splicense)
++        .map_err(|_| "the stored device licence is invalid".to_string())?;
++    let state = sp
++        .clep_sign_state
++        .ok_or_else(|| "the stored device licence has no signing key".to_string())?;
++    let key = xodus::licensing::utils::parse_bcrypt_rsa_private(&state.get_rsa_key())
++        .map_err(|_| "the stored device key is invalid".to_string())?;
++    let answer = xodus::api::live::authenticate_device(client, license.username, key)
++        .await
++        .map_err(|err| format!("Microsoft did not renew the device ticket: {err}"))?;
++    let BodyContent::RequestSecurityTokenResponse(response) = answer.body.body else {
++        return Err("Microsoft answered without a device ticket".into());
++    };
++    let Token::Legacy(ticket) = (*response).into() else {
++        return Err("Microsoft answered with a device ticket of another kind".into());
++    };
++    if ticket.binary_secret.is_none() {
++        return Err("the renewed device ticket has no signing secret".into());
++    }
++    if let Ok(mut renewed) = RENEWED.write() {
++        *renewed = Some(ticket.clone());
++    }
++    tracing::info!("Device ticket renewed (valid until {})", ticket.lifetime.expires);
++    Ok(ticket)
++}
++
++#[cfg(test)]
++mod tests {
++    #[test]
++    fn only_the_ticket_exchange_is_worth_a_renewed_device_ticket() {
++        assert!(super::worth_renewing(
++            "Microsoft refused the saved sign-in (a fault on the ticket exchange): sign in again"
++        ));
++        assert!(super::worth_renewing("the Microsoft ticket exchange failed: error sending request"));
++        assert!(!super::worth_renewing("the XSTS token: HTTP status client error (401 Unauthorized)"));
++    }
++
++    #[test]
++    fn without_a_renewal_the_starting_ticket_is_used() {
++        use xodus::models::secrets::LegacyToken;
++        use xodus::models::soap::Timestamp;
++        let start = LegacyToken {
++            key_name: None,
++            token: "start".into(),
++            binary_secret: None,
++            tpm_key: None,
++            lifetime: Timestamp { id: None, created: String::new(), expires: String::new() },
++        };
++        assert_eq!(super::current(&start).token, "start");
++    }
++}
 diff -ruN a/crates/xodus-service/src/main.rs b/crates/xodus-service/src/main.rs
 --- a/crates/xodus-service/src/main.rs	2026-11-20 13:17:14
-+++ b/crates/xodus-service/src/main.rs	2026-11-20 13:17:14
-@@ -9,6 +9,7 @@
++++ b/crates/xodus-service/src/main.rs	2026-11-20 13:27:02
+@@ -9,7 +9,9 @@
  use tracing_subscriber::util::SubscriberInitExt;
  use xodus::tokens::TokenManager;
  
 +mod binding;
  mod connection;
++mod device;
  mod simple_context;
  mod utils;
-@@ -50,6 +51,82 @@
+ 
+@@ -50,6 +52,82 @@
      // --check: the Xbox sign-in tried once, the way the game's requests go (the signed path), then exit. MetalHorizon
      // runs it after a sign-in and before Play, so a refused account is known before the game starts. Prints one
      // CHECK line and nothing of the account. Exit 0: accepted; 2: refused or unreachable; 3: no sign-in saved.
@@ -1590,3 +1709,32 @@ diff -ruN a/crates/xodus-service/src/main.rs b/crates/xodus-service/src/main.rs
      if std::env::args().any(|a| a == "--check") {
          let user = match tokens.get_user_sts_token() {
              Ok(xodus::models::secrets::Token::Legacy(user)) => user,
+@@ -59,14 +137,24 @@
+             }
+         };
+         let signer = xodus::api::xbox::RequestSigner::generate();
+-        match xodus::api::xbox::try_run_with_signer(
+-            &reqwest::Client::new(),
++        let client = reqwest::Client::new();
++        let mut result = xodus::api::xbox::try_run_with_signer(
++            &client,
+             device_token.clone(),
+-            user,
++            user.clone(),
+             "http://xboxlive.com",
+             Some(&signer),
+         )
+-        .await
++        .await;
++        // a refused device ticket is renewed once from the stored device key, as the service does
++        if let Err(err) = &result
++            && device::worth_renewing(err)
++            && let Ok(renewed) = device::renew(&client, &tokens).await
++        {
++            eprintln!("CHECK note: Microsoft's ticket exchange failed ({err}); trying again with a renewed device ticket");
++            result = xodus::api::xbox::try_run_with_signer(&client, renewed, user, "http://xboxlive.com", Some(&signer)).await;
++        }
++        match result
+         {
+             Ok(_) => {
+                 println!("CHECK ok: Xbox accepted the account");
