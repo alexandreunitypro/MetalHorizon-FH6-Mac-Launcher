@@ -980,6 +980,16 @@ final class LauncherModel: ObservableObject {
         userStoppedRun = false
         if edition == .steam {
             runRoute = .d3dmetal
+            // Steam's pre-launch notices wait for an answer the silent client cannot show, and the game never starts
+            // (issues #16, #17): recorded as seen while no client runs, the way Steam records them once shown.
+            if !steamStatus.clientRunning,
+               SteamLaunchNotice.markSeen(steamRoot: URL(fileURLWithPath: setup.steam.steamDirectory),
+                                          appID: Int(steamAppID) ?? 2483190) > 0 {
+                RepairLog.record(Repair(title: "Steam's pre-launch notices recorded as seen",
+                                        detail: "Steam waits for an answer to notices such as \"controller recommended\" before a game's first start, and its silent client cannot show them: the game never started (E:0-0-L-8). They are recorded as seen, as Steam does once they are shown.",
+                                        kind: .fixed))
+                recentRepairs = RepairLog.recent()
+            }
             runSteam("play", activity: .game, statusText: "Playing through Steam. Quit from the game's own menu; Steam stays open in the background.") { code in
                 code == 0 ? "Game closed." : "The game did not start or stopped (error \(code)). What to do shows under the button."
             }

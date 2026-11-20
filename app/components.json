@@ -3,20 +3,20 @@
     {
       "id": "engine",
       "name": "Blackwell Engine",
-      "version": "1.1",
-      "url": "https://github.com/alexandreunitypro/blackwell-engine/releases/download/blackwell-engine-1.1/blackwell-engine-1.1.tar.xz",
-      "sha256": "e3b650101e17bbd851afcae67c6fbc7ba15bb47cd9649c9eac24a79f5e35862c",
-      "size": 103950532,
+      "version": "1.2",
+      "url": "https://github.com/alexandreunitypro/blackwell-engine/releases/download/blackwell-engine-1.2/blackwell-engine-1.2.tar.xz",
+      "sha256": "a2ee08f1e7d3c383702cb4f6ac7370fa19ca95239335f54d7c70b08f35f0ce01",
+      "size": 103914928,
       "folder": "Blackwell Engine",
       "root": "Blackwell Engine"
     },
     {
       "id": "engine-steam",
       "name": "Blackwell Engine Steam",
-      "version": "steam-1.1",
-      "url": "https://github.com/alexandreunitypro/blackwell-engine/releases/download/blackwell-engine-1.1/blackwell-engine-steam-1.1.tar.xz",
-      "sha256": "3d0dd4a05acb42ce7b038e66ec1199bdda54a1de80c96a38983db6ce690eb6c0",
-      "size": 91562260,
+      "version": "steam-1.2",
+      "url": "https://github.com/alexandreunitypro/blackwell-engine/releases/download/blackwell-engine-1.2/blackwell-engine-steam-1.2.tar.xz",
+      "sha256": "a7230655a4880dd6b902543b9a865e95173e18fa0eea27367c6fc93653c49b86",
+      "size": 91556496,
       "folder": "Blackwell Engine Steam",
       "root": "Blackwell Engine"
     },
@@ -45,10 +45,10 @@
     {
       "id": "engine-native",
       "name": "Blackwell Engine Native",
-      "version": "1.1",
-      "url": "https://github.com/alexandreunitypro/blackwell-engine/releases/download/blackwell-engine-native-1.1/blackwell-engine-native-1.1.tar.xz",
-      "sha256": "23dc39dd2a6e7e0b4084f6a3381da5b1365e00f8804def1a8912439d844a204b",
-      "size": 259589544,
+      "version": "1.2",
+      "url": "https://github.com/alexandreunitypro/blackwell-engine/releases/download/blackwell-engine-native-1.2/blackwell-engine-native-1.2.tar.xz",
+      "sha256": "d8dd6050eaf30753c2ae10eb98b35d44f3d960dcfb5b4bafd2ca4ea8fac4fa1e",
+      "size": 259587964,
       "folder": "Blackwell Engine Native",
       "root": "Blackwell Engine Native"
     }

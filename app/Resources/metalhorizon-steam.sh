@@ -271,6 +271,10 @@ play_applaunch() {
             ( join_live_sync; "$ENGINE/bin/wine" "$STEAM_WIN" -applaunch "$APPID" >> "$LOGS/steam-forward.log" 2>&1 & )
         else
             echo "== launch $attempt: a silent Steam client (web views without GPU) starts the game. Steam output: $GAME_LOG"
+            # Steam's pre-launch notices ("controller recommended", Steam Input for a PlayStation pad...) wait for an
+            # answer this silent client cannot show, and the game never starts (issues #16, #17): recorded as seen first,
+            # while no client runs, as Steam records them once shown (Highball's SteamLaunchNotice).
+            [ -x "${MH_APP_BINARY:-}" ] && "$MH_APP_BINARY" --steam-notices-seen "$STEAM_DIR" "$APPID" 2>/dev/null | sed 's/^/  /'
             mark game msync
             ( cd "$STEAM_DIR" && exec "$ENGINE/bin/wine" "$STEAM_WIN" -silent -cef-disable-gpu -cef-disable-gpu-compositing \
                 -applaunch "$APPID" >> "$GAME_LOG" 2>&1 & )
