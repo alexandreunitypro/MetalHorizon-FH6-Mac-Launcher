@@ -234,7 +234,7 @@ enum Diagnostics {
                    fix: "Do what the line says, or click Install on the red line of the Setup.", severity: .warning)
     ]
 
-    private static let compiled: [(KnownIssue, [NSRegularExpression])] = issues.map { issue in
+    private static let compiled: [(KnownIssue, [NSRegularExpression])] = (issues + XboxRefusal.knownIssues).map { issue in
         (issue, issue.patterns.compactMap { try? NSRegularExpression(pattern: $0, options: [.caseInsensitive]) })
     }
 

@@ -15,10 +15,12 @@ game, and in the game no VIP membership, no Car Pass cars and no expansions (Met
 - xml.rs: the runtime's extended frame size (type bit 0x8000) for requests over 64 KiB; any XML type is answered with
   its type plus one, as the runtime checks.
 - proto.rs: the unimplemented protobuf framing refuses instead of panicking.
+- main.rs: --latest-version <content id>, the version Microsoft publishes for the game's package (authenticated package
+  service, http://update.xboxlive.com), so MetalHorizon can offer an update to an outdated game.
 
 diff -ruN a/crates/xodus/proto/xodus/common.proto b/crates/xodus/proto/xodus/common.proto
 --- a/crates/xodus/proto/xodus/common.proto	2026-11-20 12:58:24
-+++ b/crates/xodus/proto/xodus/common.proto	2026-11-20 12:58:24
++++ b/crates/xodus/proto/xodus/common.proto	2026-11-20 13:17:14
 @@ -10,4 +10,6 @@
      MSA_TOKEN_RESPONSE=4;
      XSTS_TOKEN_REQUEST=5;
@@ -28,7 +30,7 @@ diff -ruN a/crates/xodus/proto/xodus/common.proto b/crates/xodus/proto/xodus/com
  }
 diff -ruN a/crates/xodus/src/models/xgameruntime/xuser.rs b/crates/xodus/src/models/xgameruntime/xuser.rs
 --- a/crates/xodus/src/models/xgameruntime/xuser.rs	2026-11-20 12:58:24
-+++ b/crates/xodus/src/models/xgameruntime/xuser.rs	2026-11-20 12:58:24
++++ b/crates/xodus/src/models/xgameruntime/xuser.rs	2026-11-20 13:17:14
 @@ -56,3 +56,25 @@
      #[serde(default)]
      pub signature: String,
@@ -57,7 +59,7 @@ diff -ruN a/crates/xodus/src/models/xgameruntime/xuser.rs b/crates/xodus/src/mod
 +}
 diff -ruN a/crates/xodus-service/src/binding.rs b/crates/xodus-service/src/binding.rs
 --- a/crates/xodus-service/src/binding.rs	1970-01-01 01:00:00
-+++ b/crates/xodus-service/src/binding.rs	2026-11-20 12:58:24
++++ b/crates/xodus-service/src/binding.rs	2026-11-20 13:17:14
 @@ -0,0 +1,13 @@
 +//! The game this service answers for, as MetalHorizon's Play binds it: `XODUS_STORE_PRODUCT`, the game's 12-character
 +//! Store ID from its MicrosoftGame.config. Unset (or not a Store ID), nothing is bound and every answer is as before.
@@ -74,7 +76,7 @@ diff -ruN a/crates/xodus-service/src/binding.rs b/crates/xodus-service/src/bindi
 +}
 diff -ruN a/crates/xodus-service/src/connection/catalog.rs b/crates/xodus-service/src/connection/catalog.rs
 --- a/crates/xodus-service/src/connection/catalog.rs	1970-01-01 01:00:00
-+++ b/crates/xodus-service/src/connection/catalog.rs	2026-11-20 12:58:24
++++ b/crates/xodus-service/src/connection/catalog.rs	2026-11-20 13:17:14
 @@ -0,0 +1,616 @@
 +// Store catalog bridge (CSDX frames): copied unchanged from Ferestre's xodus fork, icex/xodus at a4f9d5c
 +// (crates/xodus-service/src/connection/catalog.rs, GPL-3.0 like the rest of xodus), whose xgameruntime this engine
@@ -694,7 +696,7 @@ diff -ruN a/crates/xodus-service/src/connection/catalog.rs b/crates/xodus-servic
 +}
 diff -ruN a/crates/xodus-service/src/connection/license.rs b/crates/xodus-service/src/connection/license.rs
 --- a/crates/xodus-service/src/connection/license.rs	1970-01-01 01:00:00
-+++ b/crates/xodus-service/src/connection/license.rs	2026-11-20 12:58:24
++++ b/crates/xodus-service/src/connection/license.rs	2026-11-20 13:17:14
 @@ -0,0 +1,199 @@
 +//! Store licence tokens (`XStoreQueryLicenseTokenAsync`), asked by the runtime with message type 7.
 +//!
@@ -897,7 +899,7 @@ diff -ruN a/crates/xodus-service/src/connection/license.rs b/crates/xodus-servic
 +}
 diff -ruN a/crates/xodus-service/src/connection/mod.rs b/crates/xodus-service/src/connection/mod.rs
 --- a/crates/xodus-service/src/connection/mod.rs	2026-11-20 12:58:24
-+++ b/crates/xodus-service/src/connection/mod.rs	2026-11-20 12:58:24
++++ b/crates/xodus-service/src/connection/mod.rs	2026-11-20 13:17:14
 @@ -1,9 +1,11 @@
 +pub mod catalog;
 +pub mod license;
@@ -913,7 +915,7 @@ diff -ruN a/crates/xodus-service/src/connection/mod.rs b/crates/xodus-service/sr
      buffer.extend(msg_type.to_le_bytes());
 diff -ruN a/crates/xodus-service/src/connection/proto.rs b/crates/xodus-service/src/connection/proto.rs
 --- a/crates/xodus-service/src/connection/proto.rs	2026-11-20 12:58:24
-+++ b/crates/xodus-service/src/connection/proto.rs	2026-11-20 12:58:24
++++ b/crates/xodus-service/src/connection/proto.rs	2026-11-20 13:17:14
 @@ -1,8 +1,10 @@
  use crate::simple_context::SimpleContext;
  
@@ -928,7 +930,7 @@ diff -ruN a/crates/xodus-service/src/connection/proto.rs b/crates/xodus-service/
  }
 diff -ruN a/crates/xodus-service/src/connection/router.rs b/crates/xodus-service/src/connection/router.rs
 --- a/crates/xodus-service/src/connection/router.rs	2026-11-20 12:58:24
-+++ b/crates/xodus-service/src/connection/router.rs	2026-11-20 12:58:24
++++ b/crates/xodus-service/src/connection/router.rs	2026-11-20 13:17:14
 @@ -1,12 +1,19 @@
  use std::sync::Arc;
  
@@ -1128,7 +1130,7 @@ diff -ruN a/crates/xodus-service/src/connection/router.rs b/crates/xodus-service
  }
 diff -ruN a/crates/xodus-service/src/connection/xml.rs b/crates/xodus-service/src/connection/xml.rs
 --- a/crates/xodus-service/src/connection/xml.rs	2026-11-20 12:58:24
-+++ b/crates/xodus-service/src/connection/xml.rs	2026-11-20 12:58:24
++++ b/crates/xodus-service/src/connection/xml.rs	2026-11-20 13:17:14
 @@ -246,23 +246,37 @@
      context: &mut SimpleContext,
  ) -> tokio::io::Result<()> {
@@ -1495,8 +1497,8 @@ diff -ruN a/crates/xodus-service/src/connection/xml.rs b/crates/xodus-service/sr
          _ => Err("Unimplemented".into()),
      }
 diff -ruN a/crates/xodus-service/src/main.rs b/crates/xodus-service/src/main.rs
---- a/crates/xodus-service/src/main.rs	2026-11-20 12:58:24
-+++ b/crates/xodus-service/src/main.rs	2026-11-20 12:58:24
+--- a/crates/xodus-service/src/main.rs	2026-11-20 13:17:14
++++ b/crates/xodus-service/src/main.rs	2026-11-20 13:17:14
 @@ -9,6 +9,7 @@
  use tracing_subscriber::util::SubscriberInitExt;
  use xodus::tokens::TokenManager;
@@ -1505,3 +1507,86 @@ diff -ruN a/crates/xodus-service/src/main.rs b/crates/xodus-service/src/main.rs
  mod connection;
  mod simple_context;
  mod utils;
+@@ -50,6 +51,82 @@
+     // --check: the Xbox sign-in tried once, the way the game's requests go (the signed path), then exit. MetalHorizon
+     // runs it after a sign-in and before Play, so a refused account is known before the game starts. Prints one
+     // CHECK line and nothing of the account. Exit 0: accepted; 2: refused or unreachable; 3: no sign-in saved.
++    // --latest-version <content id>: the version Microsoft publishes for the game's package, from the authenticated
++    // package service (the public catalog reports every package as version 0). MetalHorizon compares it with the
++    // installed one: an outdated game finds no online session and its cloud profile can come back "invalid"
++    // (E:43-1b-4). Prints one LATEST line and nothing of the account. Exit 0: found; 2: refused, unreachable or not
++    // found; 3: no sign-in saved.
++    let args: Vec<String> = std::env::args().collect();
++    if let Some(i) = args.iter().position(|a| a == "--latest-version") {
++        let content = args.get(i + 1).cloned().unwrap_or_default();
++        let uuid = content.len() == 36
++            && content.bytes().enumerate().all(|(n, c)| if matches!(n, 8 | 13 | 18 | 23) { c == b'-' } else { c.is_ascii_hexdigit() });
++        if !uuid {
++            println!("LATEST failed: {content:?} is not a content ID");
++            std::process::exit(2);
++        }
++        let user = match tokens.get_user_sts_token() {
++            Ok(xodus::models::secrets::Token::Legacy(user)) => user,
++            _ => {
++                println!("LATEST no-sign-in: no Microsoft sign-in is saved");
++                std::process::exit(3);
++            }
++        };
++        let client = reqwest::Client::builder()
++            .timeout(std::time::Duration::from_secs(30))
++            .build()
++            .unwrap_or_default();
++        let xsts = match xodus::api::xbox::try_run_with_signer(
++            &client,
++            device_token.clone(),
++            user,
++            "http://update.xboxlive.com",
++            None,
++        )
++        .await
++        {
++            Ok(xsts) => xsts,
++            Err(err) => {
++                println!("LATEST failed: {err}");
++                std::process::exit(2);
++            }
++        };
++        let answer = client
++            .get(format!("{}/GetBasePackage/{content}", xodus::XBOX_LIVE_PACKAGES_PC))
++            .header("x-xbl-contract-version", "3")
++            .header("Authorization", xodus::api::xbox::get_xsts_auth_header(xsts))
++            .send()
++            .await;
++        let value: Option<serde_json::Value> = match answer {
++            Ok(resp) if resp.status().is_success() => resp.json().await.ok(),
++            Ok(resp) => {
++                println!("LATEST failed: the package service answered HTTP {}", resp.status());
++                std::process::exit(2);
++            }
++            Err(err) => {
++                println!("LATEST failed: the package service could not be reached ({})", err.without_url());
++                std::process::exit(2);
++            }
++        };
++        // "3.688.109.0" or "3.688.109.0.<build id>": the first four numbers, as the game's manifest writes them
++        let version = value
++            .as_ref()
++            .and_then(|v| v.get("Version"))
++            .and_then(|v| v.as_str())
++            .map(|v| v.trim().split('.').take(4).collect::<Vec<_>>())
++            .filter(|parts| parts.len() == 4 && parts.iter().all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())))
++            .map(|parts| parts.join("."));
++        match version {
++            Some(version) => {
++                println!("LATEST {version}");
++                std::process::exit(0);
++            }
++            None => {
++                println!("LATEST failed: the package service gave no version (is the game owned by this account?)");
++                std::process::exit(2);
++            }
++        }
++    }
+     if std::env::args().any(|a| a == "--check") {
+         let user = match tokens.get_user_sts_token() {
+             Ok(xodus::models::secrets::Token::Legacy(user)) => user,

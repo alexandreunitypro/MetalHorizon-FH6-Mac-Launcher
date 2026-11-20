@@ -5,8 +5,8 @@
       "name": "Blackwell Engine",
       "version": "1.2",
       "url": "https://github.com/alexandreunitypro/blackwell-engine/releases/download/blackwell-engine-1.2/blackwell-engine-1.2.tar.xz",
-      "sha256": "a2ee08f1e7d3c383702cb4f6ac7370fa19ca95239335f54d7c70b08f35f0ce01",
-      "size": 103914928,
+      "sha256": "89158e90d209d8fb41d2964e96cbb1cac27bfe8bcf4cb8bb010ace511bd1f3c7",
+      "size": 103944332,
       "folder": "Blackwell Engine",
       "root": "Blackwell Engine"
     },
@@ -15,8 +15,8 @@
       "name": "Blackwell Engine Steam",
       "version": "steam-1.2",
       "url": "https://github.com/alexandreunitypro/blackwell-engine/releases/download/blackwell-engine-1.2/blackwell-engine-steam-1.2.tar.xz",
-      "sha256": "a7230655a4880dd6b902543b9a865e95173e18fa0eea27367c6fc93653c49b86",
-      "size": 91556496,
+      "sha256": "8fdff40d4c3074652b15c5ada406e870f778b0865f4c135f7530dbcbf7ce2150",
+      "size": 91551424,
       "folder": "Blackwell Engine Steam",
       "root": "Blackwell Engine"
     },
@@ -47,8 +47,8 @@
       "name": "Blackwell Engine Native",
       "version": "1.2",
       "url": "https://github.com/alexandreunitypro/blackwell-engine/releases/download/blackwell-engine-native-1.2/blackwell-engine-native-1.2.tar.xz",
-      "sha256": "d8dd6050eaf30753c2ae10eb98b35d44f3d960dcfb5b4bafd2ca4ea8fac4fa1e",
-      "size": 259587964,
+      "sha256": "2e5a2c3f2cf26454bc9cb3e46f16016a2efa5c0afcd69e6f583746cedb57c928",
+      "size": 259568056,
       "folder": "Blackwell Engine Native",
       "root": "Blackwell Engine Native"
     }

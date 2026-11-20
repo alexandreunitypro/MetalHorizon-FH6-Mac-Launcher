@@ -495,6 +495,8 @@ final class LauncherModel: ObservableObject {
                            online: needsNetwork ? net.online : nil, clockSkew: net.skew,
                            steamNativeRunning: edition == .steam && Diagnostics.nativeSteamRunning())
             patient.account = check
+            // the game's version against Microsoft's, once the account is known to work (the question needs it)
+            if check == .accepted { patient.gameUpdate = GameVersion.check(resources: Bundle.main.resourceURL, gameDirectory: current.gameDirectory) }
             return patient
         }.value
         var state = doctorState
@@ -511,7 +513,14 @@ final class LauncherModel: ObservableObject {
         var result = exam
         if patient.online == false { result.blocker = "offline" }
         switch patient.account {
-        case .refused(let why)?: result.blocker = "account"; lastAccountProblem = "Xbox does not accept the saved sign-in (\(why)). Sign in again, then Play."
+        case .refused(let why)?:
+            result.blocker = "account"
+            if let refusal = XboxRefusal.from(why) {
+                // the account itself needs something: signing in again would not change it
+                lastAccountProblem = "\(refusal.title). \(refusal.button) (\(refusal.url.host ?? "Microsoft's page")), then Sign In Again and Play."
+            } else {
+                lastAccountProblem = "Xbox does not accept the saved sign-in (\(why)). Sign in again, then Play."
+            }
         case .noSignIn?: result.blocker = "account"; lastAccountProblem = "No Microsoft sign-in is saved. Sign in, then Play."; accountSaved = false
         case .keychainWaiting?: status = "macOS is asking to let xodus-service use your Xbox sign-in (a Keychain window, maybe behind this one): choose Always Allow."
         case .accepted?: signInExpired = false
