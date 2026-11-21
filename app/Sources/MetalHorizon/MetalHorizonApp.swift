@@ -149,6 +149,7 @@ struct MetalHorizonApp: App {
             ("xodus", "https://github.com/xodus-gaming/xodus"),
             ("xodus Wine", "https://github.com/xodus-gaming/wine"),
             ("DXMT, by 3Shain", "https://github.com/3Shain/dxmt"),
+            ("MetalDuck, by Roberto Camargo (frame generation)", "https://github.com/Lospi/MetalDuck"),
             ("Mullion", "https://github.com/dttdrv/mullion"),
             ("Wine", "https://github.com/wine-mirror/wine"),
             ("llvm-mingw", "https://github.com/mstorsjo/llvm-mingw"),
@@ -163,7 +164,7 @@ struct MetalHorizonApp: App {
         let credits = NSAttributedString(string: """
             MetalHorizon X 2.0. Unofficial: not affiliated with or endorsed by Microsoft, Xbox, Valve, Playground Games, Apple or CodeWeavers. \
             Built on Highball (its native arm64 route, FEX patches and signed loader), Ferestre, xodus, Wine, FEX, KosmicKrisp, \
-            vkd3d-proton, DXVK, DXMT, SDL and Apple's D3DMetal: see the Thanks menu.
+            vkd3d-proton, DXVK, DXMT, SDL, MetalDuck (frame generation) and Apple's D3DMetal: see the Thanks menu.
             """, attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor])
         NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
         NSApp.activate(ignoringOtherApps: true)
@@ -237,7 +238,10 @@ final class LauncherModel: ObservableObject {
     @Published var autoRetry = true {
         didSet { settingsStore().set(autoRetry, forKey: SettingKey.autoRetry) }
     }
-    @Published var activity = Activity.idle
+    @Published var activity = Activity.idle {
+        // frame generation (MetalDuck, Settings › Graphics) runs while the game does
+        didSet { if (activity == .game) != (oldValue == .game) { FrameGeneration.shared.gameStateChanged(playing: activity == .game) } }
+    }
     @Published var status = "Ready."
     @Published var accountSaved = false
     /// Xbox refused the saved sign-in during the last Play (metalhorizon-play.sh leaves this marker): the account step
