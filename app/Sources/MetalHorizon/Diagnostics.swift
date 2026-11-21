@@ -396,7 +396,8 @@ enum Diagnostics {
             "components": Component.all().map { ["id": $0.id, "version": $0.version, "installed": $0.installedVersion ?? "no"] },
             "options": ["metal_hud": setup.metalHUD, "controllers": setup.controllerMode.rawValue, "metalfx": setup.metalFX,
                         "max_fps": setup.maxFPS, "auto_retry": setup.autoRetry, "engine_route": setup.engineRoute.rawValue,
-                        "plain_sync": setup.plainSync],
+                        "plain_sync": setup.plainSync, "engine_channel": setup.engineChannel.rawValue,
+                        "beta_engine_in_use": setup.betaEngineInUse],
             "engine": {
                 let facts = MachineFacts.current
                 let health = RouteHealth.load()
