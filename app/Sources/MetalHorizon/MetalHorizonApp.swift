@@ -962,13 +962,25 @@ final class LauncherModel: ObservableObject {
 
     func download() {
         guard canDownload, let resources = Bundle.main.resourceURL else { return }
+        // A first download needs the game's whole size where it goes: refused here at once, rather than after xodus
+        // has fetched the package's index (about 1 GB) to find the disk short of room. An update (the game already
+        // there) needs less, and xodus checks it.
+        if !setup.gameCheck.ok, let free = DownloadProgress.availableBytes(at: gameDirectory), free < DownloadProgress.gameBytes {
+            status = DownloadProgress.notEnoughSpaceMessage(need: DownloadProgress.gameBytes, free: free,
+                                                            folder: Setup.tildePath(gameDirectory))
+            return
+        }
         let cli = Setup.xodusCLI(resources: resources)
         // xodus checks the licence on the signed-in account: only an owned game downloads.
         // XODUS_PROGRESS=lines: "progress <done> <total>" lines for the bar (patches/xodus-cli/0006)
         run(executable: cli, arguments: ["streaming", storeProductID, gameDirectory],
             environment: ["RUST_BACKTRACE": "1", "XODUS_PROGRESS": "lines"],
-            activity: .download, statusText: "Downloading Forza Horizon 6 from the Xbox servers…", logName: "download") { code in
-            code == 0 ? "Download finished." : "The download stopped (error \(code)). See the activity log."
+            activity: .download, statusText: "Downloading Forza Horizon 6 from the Xbox servers…", logName: "download") { [weak self] code in
+            // finished only when the game is there: xodus said so (not enough room...) and an older xodus-cli exited
+            // with 0 anyway (DownloadProgress.outcome)
+            guard let self else { return code == 0 ? "Download finished." : "The download stopped (error \(code))." }
+            return DownloadProgress.outcome(exitCode: code, gameReady: self.setup.gameCheck.ok, log: self.outputTail.lines,
+                                            folder: Setup.tildePath(self.gameDirectory))
         }
     }
 
