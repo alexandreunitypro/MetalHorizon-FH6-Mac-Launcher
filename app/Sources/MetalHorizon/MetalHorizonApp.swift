@@ -162,7 +162,7 @@ struct MetalHorizonApp: App {
 
     private func showAbout() {
         let credits = NSAttributedString(string: """
-            MetalHorizon X 2.0. Unofficial: not affiliated with or endorsed by Microsoft, Xbox, Valve, Playground Games, Apple or CodeWeavers. \
+            MetalHorizon X \(Updater.currentVersion). Unofficial: not affiliated with or endorsed by Microsoft, Xbox, Valve, Playground Games, Apple or CodeWeavers. \
             Built on Highball (its native arm64 route, FEX patches and signed loader), Ferestre, xodus, Wine, FEX, KosmicKrisp, \
             vkd3d-proton, DXVK, DXMT, SDL, MetalDuck (frame generation) and Apple's D3DMetal: see the Thanks menu.
             """, attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor])
