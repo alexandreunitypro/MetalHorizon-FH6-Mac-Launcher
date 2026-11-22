@@ -13,7 +13,7 @@ enum FeedbackSender {
             do {
                 try ReportOutbox.shared.enqueue(report: report, summary: summary, logs: zip, title: title(request.kind, answers))
                 Task { await ReportOutbox.shared.flush() }
-                return tr("Thank you! Your report is on its way: it reaches the developer as soon as their Mac answers.")
+                return tr("Thank you! Your report goes to the developer as soon as their Mac answers.")
             } catch {
                 return tr("Could not keep the report: %@", error.localizedDescription)
             }
@@ -23,7 +23,7 @@ enum FeedbackSender {
             || !answers.comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (answers.rating > 0 && answers.rating <= 2)
         guard hasProblem else { return tr("Thank you for your rating!") }
         openIssue(summary: summary, title: title(request.kind, answers), edition: setup.edition, zip: zip)
-        return tr("A GitHub issue opened with your report: click Submit there. The logs zip is shown in Finder, to drop into it.")
+        return tr("A GitHub issue opened with your report: click Submit there, and drop in the logs zip shown in Finder.")
     }
 
     /// In "Send Automatically" mode: the run's summary (play time, error codes, engine), without logs or a comment.

@@ -71,7 +71,7 @@ struct FeedbackSheet: View {
                     }
                     if !problem { commentBox }
                     DisclosureGroup("What is sent") {
-                        Text("Your answers; MetalHorizon's, macOS's and the engine's versions; the chip and memory of this Mac; the run's length, how it ended and the errors MetalHorizon recognized; your settings in MetalHorizon. With the logs, the zip of Activity › Export Diagnostics. Never your name, your accounts or your files. This Mac is known only by an anonymous ID, which Settings › Feedback renews.")
+                        Text("Your answers, the versions of MetalHorizon, macOS and the engine, this Mac's chip and memory, the run's length and errors, your MetalHorizon settings, and the logs if attached. Never your name, your accounts or your files. This Mac is known only by an anonymous ID.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -111,7 +111,7 @@ struct FeedbackSheet: View {
 
     private var commentBox: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(problem ? "What happens? What did you do just before?" : "Anything to add? (optional)")
+            Text(tr(problem ? "What happens? What did you do just before?" : "Anything to add? (optional)"))
                 .font(.callout)
             TextEditor(text: $answers.comment)
                 .font(.body)
@@ -122,7 +122,7 @@ struct FeedbackSheet: View {
 
     @ViewBuilder private var header: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(problem ? "Report a Problem" : "How did Forza Horizon 6 run?")
+            Text(tr(problem ? "Report a Problem" : "How did Forza Horizon 6 run?"))
                 .font(.title3.weight(.semibold))
             if let line = sessionLine {
                 Text(line).font(.callout).foregroundStyle(.secondary)
@@ -174,7 +174,7 @@ struct FeedbackSettings: View {
                 }
                 Toggle("Ask how the game ran after each game", isOn: $askAfterGames)
                     .onChange(of: askAfterGames) { _, value in FeedbackPreferences.askAfterGames = value }
-                Text("Ask Me: nothing leaves this Mac until you click Send. Send Automatically: crash reports and each run's summary (play time, error codes, engine) go without asking. Never: nothing is sent, and MetalHorizon does not ask.")
+                Text("Ask Me: nothing is sent until you click Send. Send Automatically: crash reports and each run's summary (play time, errors, engine) go without asking. Never: nothing is sent or asked.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -202,7 +202,7 @@ struct FeedbackSettings: View {
                             .disabled(outbox.endpoint == nil)
                         Button("Discard All", role: .destructive) { outbox.discardAll() }
                     }
-                    Text("A report waits here until the developer's Mac answers: MetalHorizon asks every minute while it is open, and drops a report after 30 days.")
+                    Text("A report waits here until the developer's Mac answers: MetalHorizon asks every minute while open, and drops it after 30 days.")
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -214,7 +214,7 @@ struct FeedbackSettings: View {
                         Button("New ID") { installation = FeedbackIdentity.renew() }
                     }
                 }
-                Text("Reports carry this ID so the developer can tell two reports from the same Mac apart. It says nothing about you; a new one starts afresh.")
+                Text("Reports carry this ID so the developer can tell reports from the same Mac apart. It says nothing about you.")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
