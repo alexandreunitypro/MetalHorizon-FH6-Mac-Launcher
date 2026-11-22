@@ -8,7 +8,10 @@
 Blackwell Engine (Wine) + xodus or Steam + Apple's D3DMetal, open source, no CrossOver, no DRM bypass.
 The best tool in the world to run Forza Horizon 6 on a Mac: the most stable solution, offering exclusive features like multiplayer and significantly better graphics and work with Xbox copy of the game even game pass!.
 
-Forza Horizon 5,4,3,2 and 1 support is coming very soon!!
+Forza Horizon 5,4,3,2 and 1 support is coming very soon!! Also Forza Motorsport 2023 as a world first
+
+##**[☕ Support it on Buy Me a Coffee](https://buymeacoffee.com/zaidalexandre)**
+
 ## Download
 
 **[MetalHorizon 1.0 (Final Beta)](../../releases)**: unzip, move **MetalHorizon** to Applications, then
@@ -121,44 +124,11 @@ controllers and the components, change settings with the user's agreement, and e
 
 Everything below is built on the Mac. Each script keeps a `.bak` of what it replaces and has `--undo`.
 
-| Component | Built with | Script |
-|---|---|---|
-| **Wine engine**: CrossOver 26.3 sources + [Ferestre](https://github.com/icex/ferestre) 0006/0009/0010/0013 | Xcode Command Line Tools, llvm-mingw 20260908 | your own build, then the scripts below |
-| Wine patches from this repo, [`patches/wine/`](patches/wine/): mapped image reopen (0001), WebSocket (0002), `SIO_UDP_NETRESET` (0003), `SendARP` (0004), diagnostic channels (0005), dual-stack IPv4 options (0006) | same | 0001: `tools/mac_apply_wine_fix.sh`; the others: `git apply`, then rebuild the DLL they touch |
-| Highball's Forza patches, [`tools/forza-patches/`](tools/forza-patches/): 0017–0020, 0022–0025 | same | `tools/mac_apply_forza_patches.sh`, `tools/mac_fix_audio_surround.sh` |
-| Wine fixes: FreeType, GnuTLS, `WinHttpQueryHeaders`, leaf unwind, fonts | same | `tools/mac_enable_freetype.sh`, `tools/mac_enable_gnutls.sh`, `tools/mac_fix_winhttp_headers.sh`, `tools/mac_fix_leaf_unwind.sh`, `tools/mac_fix_fonts.sh` |
-| `xgameruntime.dll`: async completions after the call returns, as on Windows | llvm-mingw | `tools/mac_fix_xasync_inline.sh` |
-| Unix-side fault report in `ntdll.so` (diagnostic only) | Xcode CLT | `tools/mac_trace_faults.sh` |
-| **xodus-cli / xodus-service** + [`patches/xodus-cli/`](patches/xodus-cli/): named decrypted image on macOS (0001), title-authenticated XSTS for online play (0002) | Rust (`cargo build --release`) | `tools/mac_apply_xodus_fix.sh` |
-| **DirectX 12 shim** `d3d12.dll`: Highball's [`tsshim`](tools/tsshim/) + `dxil_shadingrate.c` + `inspect.c` | llvm-mingw | `tools/mac_setup_tsshim.sh` |
-| Replacement shaders (skid marks) | D3DMetal's own DXC | `tools/mac_shader_fixes.sh` |
-| `dxilbench`: native shader bench using D3DMetal's compiler and Metal IR converter | `clang++ -arch x86_64` | `tools/mac_vrs_probe.sh`, `tools/mac_shader_fixes.sh`, `tools/mac_pso_report.sh` |
-| Test programs that run without the game: `d3d12probe`, `vrsprobe`, `inspectprobe`, `gpuprobe`, `fontprobe`, `audioprobe`, `httpprobe`, `wsprobe`, `asyncprobe`, `excprobe`, `cpuidprobe`, `selfread`, `winlist` | llvm-mingw | the matching `tools/mac_*_probe.sh` |
 
 An experimental launch on [Mullion](https://github.com/dttdrv/mullion) (a DXMT fork) instead of D3DMetal is in
 `tools/mac_launch_fh6_mullion.sh`. No result yet.
 
-## Rendering notes
 
-What was found while fixing the graphics, 24–25 October 2026. Details and evidence: [`docs/PASSATION-IA.md`](docs/PASSATION-IA.md) (French).
-
-**Missing objects: 221 pipelines → 0.** D3DMetal marked 221 pipelines as "no-op" and skipped every draw that used them.
-
-1. **`SV_ShadingRate` (148 pipelines).** D3DMetal already reports no variable-rate shading (tier 0), but some
-   pixel shaders still read `SV_ShadingRate`. Metal's converter turns it into an input the vertex shader never
-   writes, and Metal refuses the pipeline. The shim relabels that input as `SV_ViewportArrayIndex` in the DXIL
-   (Metal provides it; 0 means 1×1, the value without VRS). **Trap:** D3DMetal caches its translations on disk
-   under the shader's `HASH` part, not its bytes, so the shim rewrites `HASH` too, or the broken translation comes
-   back from the cache.
-2. **Dual-source blending without a color target (65 pipelines).** Shadow passes of glass, water, ocean and
-   dithered materials keep the material's `SRC1` blend with no color target. D3DMetal then forces dual-source
-   blending, which the converter refuses. The shim turns that unused blend off.
-3. **Skid marks (8 pipelines).** Real dual-source blending, but the pixel shader writes three outputs and Metal
-   wants exactly two. The same shader also serves a three-target decal pass, so only the dual-source pipelines get
-   a replacement shader without the third output, built by `tools/mac_shader_fixes.sh`. A game update changes the
-   shader hashes: the fix then stops applying, with no other effect.
-
-Result in game (6 minutes with the inspector): 22,875 pipelines, 0 refused, 0 skipped.
 
 **Black near foliage: cause narrowed down, not fixed.** The inspector (`HB_TSSHIM_INSPECT=1`) wraps draws in
 occlusion queries and replays them through invisible "twin" pipelines to see where pixels are lost. The near-foliage
