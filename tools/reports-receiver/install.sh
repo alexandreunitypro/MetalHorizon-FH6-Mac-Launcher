@@ -13,7 +13,7 @@ PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 
 echo "== construction"
 swift build -c release --package-path "$HERE"
-mkdir -p "$BIN" "$ROOT" "$HOME/Library/LaunchAgents"
+mkdir -p "$BIN" "$HOME/Library/LaunchAgents"; mkdir -p -m 700 "$ROOT"; chmod 700 "$ROOT"   # the players' reports: this user only
 install -m 755 "$HERE/.build/release/metalhorizon-reports" "$BIN/metalhorizon-reports"
 "$BIN/metalhorizon-reports" key --dir "$ROOT" > /dev/null   # la clé, créée une fois (ROOT/.receiver-key)
 
