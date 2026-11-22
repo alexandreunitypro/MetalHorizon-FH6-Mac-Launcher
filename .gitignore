@@ -6,3 +6,5 @@ brouillons/
 app/.build/
 app/dist/
 .claude/
+tools/reports-receiver/.build/
+app/report-endpoint.json
