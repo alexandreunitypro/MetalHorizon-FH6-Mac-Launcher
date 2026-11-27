@@ -1,0 +1,221 @@
+kk: several queues in family 0 (HB_KK_QUEUES), each with its own Metal command queue (MetalHorizon, test, not published)
+
+KosmicKrisp offered one queue. vkd3d-proton then puts a game's direct, compute and copy queues on the same Metal
+command queue, and an upload on the copy queue waits behind whole frames of rendering. Forza Horizon 6 streams its
+world that way: "Débit limité" ("the streams slowed down") came with the GPU at 99%, the disk answering in 0.25 ms
+and no core busy. HB_KK_QUEUES=<1..4> (default 1, as before) gives family 0 that many queues; the queues past the
+first are kk_device's extra_queues, made and finished like the first, and the command queue error diagnostics go
+through all of them. Presentation, the WSI blit queue and the sparse texel buffer views stay on the first queue.
+
+Tested without the game (engine/tests/gpu-queues), through D3D12 -> vkd3d-proton -> KosmicKrisp -> Metal: a 4 MB
+upload on a copy queue while the direct queue copies 40 GB took 361-570 ms with 1 queue, 0.3-1.8 ms with 4 (41.6 ms
+the first time). D3D12 device and buffers, 117,000 tile mapping updates, and 120 presented frames: same with 1 and 4.
+Applies on Mesa ce576c2 + the steamac and Highball patches of the engine (hb-tree/kosmickrisp-arm64).
+
+diff --git a/src/kosmickrisp/vulkan/kk_device.c b/src/kosmickrisp/vulkan/kk_device.c
+index 9c016fd..85700e4 100644
+--- a/src/kosmickrisp/vulkan/kk_device.c
++++ b/src/kosmickrisp/vulkan/kk_device.c
+@@ -405,11 +405,19 @@ kk_CreateDevice(VkPhysicalDevice physicalDevice,
+       goto fail_compiler;
+ 
+    if (pCreateInfo->queueCreateInfoCount > 0) {
+-      result =
+-         kk_queue_init(dev, &dev->queue, &pCreateInfo->pQueueCreateInfos[0], 0);
++      const VkDeviceQueueCreateInfo *queue_info =
++         &pCreateInfo->pQueueCreateInfos[0];
++      result = kk_queue_init(dev, &dev->queue, queue_info, 0);
+       if (result != VK_SUCCESS)
+          goto fail_vab_memory;
+       dev->has_queue = true;
++      for (uint32_t i = 1u; i < queue_info->queueCount && i < KK_MAX_QUEUES;
++           i++) {
++         result = kk_queue_init(dev, &dev->extra_queues[i - 1u], queue_info, i);
++         if (result != VK_SUCCESS)
++            goto fail_queue;
++         dev->extra_queue_count++;
++      }
+    }
+ 
+    struct vk_pipeline_cache_create_info cache_info = {
+@@ -466,6 +474,8 @@ fail_meta:
+ fail_mem_cache:
+    vk_pipeline_cache_destroy(dev->vk.mem_cache, NULL);
+ fail_queue:
++   while (dev->extra_queue_count)
++      kk_queue_finish(dev, &dev->extra_queues[--dev->extra_queue_count]);
+    if (dev->has_queue) {
+       kk_queue_finish(dev, &dev->queue);
+       dev->has_queue = false;
+@@ -513,6 +523,8 @@ kk_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
+    if (dev->heap)
+       kk_destroy_bo(dev, dev->heap);
+ 
++   while (dev->extra_queue_count)
++      kk_queue_finish(dev, &dev->extra_queues[--dev->extra_queue_count]);
+    if (dev->has_queue) {
+       kk_queue_finish(dev, &dev->queue);
+       dev->has_queue = false;
+diff --git a/src/kosmickrisp/vulkan/kk_device.h b/src/kosmickrisp/vulkan/kk_device.h
+index 746808f..27e376e 100644
+--- a/src/kosmickrisp/vulkan/kk_device.h
++++ b/src/kosmickrisp/vulkan/kk_device.h
+@@ -97,6 +97,12 @@ struct kk_device {
+ 
+    bool has_queue;
+    struct kk_queue queue;
++   /* MetalHorizon (HB_KK_QUEUES): the queues of family 0 past the first, each
++    * with a Metal command queue of its own, so that work submitted to them
++    * runs alongside the first queue's on the GPU (a game's copy queue next to
++    * its rendering) instead of after it */
++   uint32_t extra_queue_count;
++   struct kk_queue extra_queues[KK_MAX_QUEUES - 1];
+ 
+    struct vk_meta_device meta;
+ 
+diff --git a/src/kosmickrisp/vulkan/kk_physical_device.c b/src/kosmickrisp/vulkan/kk_physical_device.c
+index 0458290..c8fc553 100644
+--- a/src/kosmickrisp/vulkan/kk_physical_device.c
++++ b/src/kosmickrisp/vulkan/kk_physical_device.c
+@@ -6,6 +6,7 @@
+  */
+ 
+ #include "kk_physical_device.h"
++#include "kk_queue.h"
+ 
+ #include "kk_debug.h"
+ #include "kk_entrypoints.h"
+@@ -1154,6 +1155,23 @@ kk_parse_environment_options(struct kk_physical_device *pdev)
+    }
+ }
+ 
++
++/* MetalHorizon: HB_KK_QUEUES=<1..KK_MAX_QUEUES> queues in family 0 (default 1,
++ * as before). With one, vkd3d-proton puts a game's direct, compute and copy
++ * queues on the same Metal command queue, and a streamed texture's upload
++ * waits behind whole frames of rendering. */
++static uint32_t
++kk_queue_count_from_env(void)
++{
++   const char *env = getenv("HB_KK_QUEUES");
++   long n = env ? strtol(env, NULL, 10) : 1;
++   if (n < 1)
++      n = 1;
++   if (n > (long)KK_MAX_QUEUES)
++      n = KK_MAX_QUEUES;
++   return (uint32_t)n;
++}
++
+ VkResult
+ kk_enumerate_physical_devices(struct vk_instance *_instance)
+ {
+@@ -1243,7 +1261,7 @@ kk_enumerate_physical_devices(struct vk_instance *_instance)
+       .queue_flags =
+          VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT |
+          (pdev->info.placement_sparse ? VK_QUEUE_SPARSE_BINDING_BIT : 0),
+-      .queue_count = 1,
++      .queue_count = kk_queue_count_from_env(),
+    };
+    assert(pdev->queue_family_count <= ARRAY_SIZE(pdev->queue_families));
+ 
+diff --git a/src/kosmickrisp/vulkan/kk_queue.c b/src/kosmickrisp/vulkan/kk_queue.c
+index 2795e22..b7b2972 100644
+--- a/src/kosmickrisp/vulkan/kk_queue.c
++++ b/src/kosmickrisp/vulkan/kk_queue.c
+@@ -125,12 +125,15 @@ kk_queue_count_in_flight(struct kk_device *dev, void *data)
+    struct kk_queue_in_flight *s = data;
+    if (!dev->has_queue)
+       return;
+-   mtx_lock(&dev->queue.mutex);
+-   for (uint32_t i = 0u; i < KK_QUEUE_RECORDS; i++) {
+-      const struct kk_queue_record *r = &dev->queue.records[i];
+-      s->pending += !r->done && kk_queue_record_in_flight(r, dev, s);
++   for (uint32_t q = 0u; q <= dev->extra_queue_count; q++) {
++      struct kk_queue *queue = q ? &dev->extra_queues[q - 1u] : &dev->queue;
++      mtx_lock(&queue->mutex);
++      for (uint32_t i = 0u; i < KK_QUEUE_RECORDS; i++) {
++         const struct kk_queue_record *r = &queue->records[i];
++         s->pending += !r->done && kk_queue_record_in_flight(r, dev, s);
++      }
++      mtx_unlock(&queue->mutex);
+    }
+-   mtx_unlock(&dev->queue.mutex);
+ }
+ 
+ static void
+@@ -142,34 +145,36 @@ kk_queue_log_in_flight(struct kk_device *dev, void *data)
+    char app[64];
+    kk_device_app_name(dev, app, sizeof(app));
+ 
+-   struct kk_queue *queue = &dev->queue;
+-   mtx_lock(&queue->mutex);
+-   for (uint32_t k = 1u; k <= KK_QUEUE_RECORDS; k++) {
+-      const struct kk_queue_record *r =
+-         &queue->records[(queue->commit_seq + k) % KK_QUEUE_RECORDS];
+-      if (!kk_queue_record_in_flight(r, dev, s))
+-         continue;
+-      if (s->lines == KK_QUEUE_IN_FLIGHT_LINES) {
+-         s->skipped++;
+-         continue;
+-      }
+-      s->lines++;
+-      char text[448], gpu[48];
+-      kk_cb_record_format(&r->cb, text, sizeof(text));
+-      if (r->done) {
+-         kk_queue_format_gpu_time(r, s->failed_start, gpu, sizeof(gpu));
+-         mesa_loge("kk: with it: command buffer %" PRIu64 " of %s, %s, GPU "
+-                   "%s: %s",
+-                   r->seq, app, r->outcome, gpu, text);
+-      } else {
+-         mesa_loge("kk: with it: command buffer %" PRIu64 " of %s, no "
+-                   "feedback, committed %.1f ms ago: %s",
+-                   r->seq, app, (s->now - r->commit_ns) / 1e6, text);
++   for (uint32_t q = 0u; q <= dev->extra_queue_count; q++) {
++      struct kk_queue *queue = q ? &dev->extra_queues[q - 1u] : &dev->queue;
++      mtx_lock(&queue->mutex);
++      for (uint32_t k = 1u; k <= KK_QUEUE_RECORDS; k++) {
++         const struct kk_queue_record *r =
++            &queue->records[(queue->commit_seq + k) % KK_QUEUE_RECORDS];
++         if (!kk_queue_record_in_flight(r, dev, s))
++            continue;
++         if (s->lines == KK_QUEUE_IN_FLIGHT_LINES) {
++            s->skipped++;
++            continue;
++         }
++         s->lines++;
++         char text[448], gpu[48];
++         kk_cb_record_format(&r->cb, text, sizeof(text));
++         if (r->done) {
++            kk_queue_format_gpu_time(r, s->failed_start, gpu, sizeof(gpu));
++            mesa_loge("kk: with it: command buffer %" PRIu64 " of %s, %s, GPU "
++                      "%s: %s",
++                      r->seq, app, r->outcome, gpu, text);
++         } else {
++            mesa_loge("kk: with it: command buffer %" PRIu64 " of %s, no "
++                      "feedback, committed %.1f ms ago: %s",
++                      r->seq, app, (s->now - r->commit_ns) / 1e6, text);
++         }
++         if (!strcmp(r->outcome, "Hang") && s->hangs < ARRAY_SIZE(s->hang))
++            s->hang[s->hangs++] = r->cb;
+       }
+-      if (!strcmp(r->outcome, "Hang") && s->hangs < ARRAY_SIZE(s->hang))
+-         s->hang[s->hangs++] = r->cb;
++      mtx_unlock(&queue->mutex);
+    }
+-   mtx_unlock(&queue->mutex);
+ }
+ 
+ /* STEAMAC-G: a command queue error has to tell GPU work that ran too long
+diff --git a/src/kosmickrisp/vulkan/kk_queue.h b/src/kosmickrisp/vulkan/kk_queue.h
+index 0dcab13..467f6c6 100644
+--- a/src/kosmickrisp/vulkan/kk_queue.h
++++ b/src/kosmickrisp/vulkan/kk_queue.h
+@@ -21,6 +21,8 @@
+ #include "util/simple_mtx.h"
+ 
+ #define KK_QUEUE_PENDING_WAITS 8u
++/* Queues of family 0 at most (HB_KK_QUEUES, kk_physical_device.c) */
++#define KK_MAX_QUEUES          4u
+ #define KK_QUEUE_RECORDS       256u
+ 
+ /* A commit's command buffer record and, once its feedback handler ran, its
