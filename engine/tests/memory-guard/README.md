@@ -12,3 +12,11 @@ engine/layers/memory-budget (the video memory budget sized to the Mac). Run from
   48 GB Mac, DXGI says 24576 MB dedicated, and the local budget is 24576 MB with the layer, 5.6 GB without it (what
   KosmicKrisp works out from the memory macOS has free). D3D12CreateDevice and a 1 GB buffer work through the layer,
   1025 MB in use.
+
+test2 (the pages touched, not whole commits):
+- `wiretest2.c`: 2 GB committed and untouched 1 MB wired; 512 MB touched 513 MB; 512 MB touched in a reservation
+  (committed twice over) 1025 MB; 128 MB decommitted 897 MB; the rest touched, stopped at the 2 GB budget 1985 MB;
+  released 1 MB.
+- `tiletest.c` with `MH_VK_STATS=<file>`: a reserved buffer whose 64 KB tiles are remapped as fast as the program can
+  ask. It asked 100,160 UpdateTileMappings in 3 s; vkd3d-proton on KosmicKrisp passed 740, then 562, 438, 377 a
+  second (one vkQueueBindSparse and one submit each, about 0.25 ms in the driver, up to 86 ms).

@@ -71,8 +71,9 @@ mh_native_engine_env() {
 # Metal and never compressed. So:
 #  - the video memory the game is told it has follows the Mac: 16 GB -> 8 GB, 24 GB -> 16 GB, 48 GB -> 24 GB,
 #    64 GB -> 32 GB, half the memory otherwise;
-#  - the memory the game commits is wired as it commits it (the native engine's ntdll, WINE_WIRE_*), so macOS
-#    neither compresses nor pages it out, up to what is left once the GPU and macOS have theirs: the memory, less the
+#  - the memory the game has touched is wired within a second (the native engine's ntdll, WINE_WIRE_*: memory it
+#    committed and never used stays free), so macOS neither compresses nor pages it out, up to what is left once
+#    the GPU and macOS have theirs: the memory, less the
 #    video memory, less a quarter of it for macOS and the other apps (6 GB at least). Past that, macOS manages the
 #    rest as before. The kernel itself refuses to wire past its own limit, and the game still runs then.
 # MH_MEMORY_GUARD=0 turns the wiring off; MH_GPU_MB and MH_WIRE_BUDGET_MB override the sizes.
@@ -136,6 +137,9 @@ mh_native_game_env() {
     local layers="${MH_VK_LAYERS:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/vulkan-layers}"
     if [ "${MH_MEMORY_GUARD:-1}" != "0" ] && [ -f "$layers/VkLayer_metalhorizon_memory_budget.json" ]; then
         export VK_ADD_LAYER_PATH="$layers" VK_INSTANCE_LAYERS="VK_LAYER_METALHORIZON_memory_budget" MH_VK_BUDGET_MB="$MH_GPU_MB"
+        # and, once a second, what the streaming does on the GPU side (tile mappings, allocations, frames), in the
+        # session's vulkan.log beside game.log
+        export MH_VK_STATS="$(dirname "${GAME_LOG:-${LOGS:-$HOME/Library/Logs/MetalHorizon}/game.log}")/vulkan.log"
     fi
     export DXVK_CONFIG="dxgi.maxVideoMemoryBudget=$MH_GPU_MB;dxgi.maxDeviceMemory=$MH_GPU_MB;dxgi.maxSharedMemory=$MH_SHARED_MB;dxgi.customVendorId=8086;dxgi.customDeviceId=56a1;dxgi.customDeviceDesc=\"Intel(R) Arc(TM) A750 Graphics\""
     # The frame cap: the route's 30 unless the player chose one. Metal holds each frame for its vsync slot when the cap

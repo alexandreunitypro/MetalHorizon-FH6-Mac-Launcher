@@ -32,7 +32,7 @@ swift build -c release --arch arm64
 BIN="$(swift build -c release --arch arm64 --show-bin-path)/MetalHorizon"
 
 echo "== bundle"
-DIST="$PWD/dist"; APP="$DIST/MetalHorizon.app"; RES="$APP/Contents/Resources"
+DIST="${MH_DIST:-$PWD/dist}"; APP="$DIST/MetalHorizon.app"; RES="$APP/Contents/Resources"
 rm -rf "$DIST"; mkdir -p "$APP/Contents/MacOS" "$RES"
 cp "$BIN" "$APP/Contents/MacOS/MetalHorizon"
 for script in metalhorizon-common.sh metalhorizon-play.sh metalhorizon-steam.sh metalhorizon-tool.sh; do

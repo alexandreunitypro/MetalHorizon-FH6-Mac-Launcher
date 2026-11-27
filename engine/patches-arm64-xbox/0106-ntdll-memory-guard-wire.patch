@@ -1,40 +1,48 @@
-ntdll: Blackwell Memory Guard, the game's committed memory wired within a budget (MetalHorizon, test, not published)
+ntdll: Blackwell Memory Guard, the memory the game touches wired within a budget (MetalHorizon, test, not published)
 
-"Débit limité" while driving fast through a city on a 48 GB Mac was the game's own data in the macOS compressor:
-13 GB of it compressed, up to 35,000 decompressions a second, under 600 MB free (Blackwell Probe, 2026-11-27). Wired
-memory is never compressed or paged out. Private read-write memory committed by the process WINE_WIRE_PROCESS names
-(commits of WINE_WIRE_MIN_KB or more, 256 KB by default) is now mlock()ed as it is committed, up to
-WINE_WIRE_BUDGET_MB; past the budget macOS manages it as before. Decommitted or released pages are unmapped and lose
-their wiring with them, and the count follows (split when the middle of a range goes). Unset, nothing changes.
-Not wired: write-watched, placeholder, executable or emulator-code memory. Refused by the kernel (its own wire limit):
-logged, and the memory stays as it was.
+"Débit limité" while driving fast through a city on a 48 GB Mac came with the game's own data in the macOS
+compressor: 13 GB of it compressed, up to 35,000 decompressions a second, under 600 MB free (Blackwell Probe,
+2026-11-27). Wired memory is never compressed or paged out. Private read-write memory committed by the process
+WINE_WIRE_PROCESS names (commits of WINE_WIRE_MIN_KB or more, 64 KB by default) is watched, and a thread of the
+engine's own wires (mlock) the pages of it the process has touched (mincore: in memory, or already compressed), every
+WINE_WIRE_SCAN_MS (1000), up to WINE_WIRE_BUDGET_MB; past the budget macOS manages it as before. Committed pages
+never touched stay free: test1 wired whole commits as they were made, which gave real memory to all of them (the game
+at 36 GB instead of 28). Decommitted or released pages are unmapped and lose their wiring with them, and the count
+follows (split when the middle of a range goes). The scan takes 64 MB at a time, so an allocation or a free waits at
+most that long. Unset, nothing changes. Not watched: write-watched, placeholder, executable or emulator-code memory.
+Refused by the kernel (its own wire limit): logged, and those pages are not asked again.
 Tested without the game: engine/tests/memory-guard (x86-64 under FEX; the process's wired size read by
-proc_pid_rusage goes 332 -> 1100 -> 1612 -> 1356 -> 332 MB through commit, commit in a reservation, decommit of a
-middle part and release; a 4 GB commit past a 2 GB budget stays unwired).
+proc_pid_rusage: 2 GB committed untouched 1 MB, 512 MB touched 513 MB, 512 MB more touched in a reservation 1025 MB,
+128 MB decommitted 897 MB, the rest touched up to the 2 GB budget 1985 MB, released 1 MB).
 
 --- a/dlls/ntdll/unix/virtual.c
 +++ b/dlls/ntdll/unix/virtual.c
-@@ -5377,8 +5377,182 @@
+@@ -5377,8 +5377,270 @@
  }
  
  #endif  /* _WIN64 */
 +
 +
 +/* Blackwell Memory Guard (MetalHorizon, 2026-11-27): macOS compresses a game's memory when it runs short, and a game
-+ * that must decompress its own data while it streams the world stalls ("Débit limité" in Forza Horizon 6 on a 48 GB
-+ * Mac: 13 GB of its data compressed, 35,000 decompressions a second). Wired memory is never compressed or paged out,
-+ * so the private read-write memory the game commits is wired (mlock) as it is committed, up to a budget:
-+ *   WINE_WIRE_BUDGET_MB  how much may be wired, in MB (unset or 0: nothing is wired)
++ * that must decompress its own data while it streams the world stalls (Forza Horizon 6 on a 48 GB Mac: 13 GB of its
++ * data compressed, 35,000 decompressions a second). Wired memory is never compressed or paged out.
++ * The private read-write memory the process commits is watched, and a thread of the engine's own wires (mlock) the
++ * pages of it the process has touched (in memory, or already compressed: those come back once), every
++ * WINE_WIRE_SCAN_MS (1000 by default), up to a budget. Pages committed and never touched stay free: wiring a whole
++ * commit at once made macOS give real memory to all of it (36 GB for the game instead of 28).
++ *   WINE_WIRE_BUDGET_MB  how much may be wired, in MB (unset or 0: nothing is watched or wired)
 + *   WINE_WIRE_PROCESS    the executable whose memory is wired (e.g. forzahorizon6.exe); unset: every process
-+ *   WINE_WIRE_MIN_KB     the smallest commit that is wired (default 256 KB)
-+ * A commit past the budget stays as it is (macOS manages it as before). Pages that are decommitted or released are
-+ * unmapped and lose their wiring with them; only the count is kept here. Nothing else changes for any process. */
-+struct wire_range { char *start, *end; };
++ *   WINE_WIRE_MIN_KB     the smallest commit watched (default 64 KB)
++ * Pages decommitted or released are unmapped and lose their wiring with them; the count follows. */
++struct wire_range { char *start, *end; unsigned char *wired; /* per host page: 1 wired, 2 refused */ };
 +static pthread_mutex_t wire_mutex = PTHREAD_MUTEX_INITIALIZER;
 +static struct wire_range *wire_ranges;
-+static size_t wire_count, wire_capacity, wire_total, wire_budget, wire_min = 256 * 1024;
++static size_t wire_count, wire_capacity, wire_total, wire_budget, wire_min = 64 * 1024;
 +static size_t wire_next_report = (size_t)1 << 30;
-+static int wire_state = -1, wire_failures, wire_full_reported;
++static unsigned int wire_scan_ms = 1000;
++static int wire_state = -1, wire_failures, wire_full_reported, wire_thread_started;
++
++#define WIRE_PAGES(start, end) ((size_t)((end) - (start)) / (host_page_mask + 1))
 +
 +static int wire_name_matches( const char *name )
 +{
@@ -64,14 +72,15 @@ middle part and release; a 4 GB commit past a 2 GB budget stays unwired).
 +    if (!(env = getenv( "WINE_WIRE_BUDGET_MB" )) || !(wire_budget = (size_t)strtoull( env, NULL, 10 ) << 20))
 +        return wire_state = 0;
 +    if ((env = getenv( "WINE_WIRE_MIN_KB" )) && strtoull( env, NULL, 10 )) wire_min = (size_t)strtoull( env, NULL, 10 ) << 10;
++    if ((env = getenv( "WINE_WIRE_SCAN_MS" )) && strtoul( env, NULL, 10 ) >= 50) wire_scan_ms = strtoul( env, NULL, 10 );
 +    if ((name = getenv( "WINE_WIRE_PROCESS" )) && name[0])
 +    {
-+        /* the process's name is known once its parameters are: until then nothing is wired, nor decided */
++        /* the process's name is known once its parameters are: until then nothing is watched, nor decided */
 +        if (!peb || !peb->ProcessParameters || !peb->ProcessParameters->ImagePathName.Length) return 0;
 +        if (!wire_name_matches( name )) return wire_state = 0;
 +    }
-+    fprintf( stderr, "blackwell-wire: wiring this process's memory, up to %zu MB (commits of %zu KB or more)\n",
-+             wire_budget >> 20, wire_min >> 10 );
++    fprintf( stderr, "blackwell-wire: wiring the memory this process touches, up to %zu MB (commits of %zu KB or more, every %u ms)\n",
++             wire_budget >> 20, wire_min >> 10, wire_scan_ms );
 +    return wire_state = 1;
 +}
 +
@@ -88,25 +97,34 @@ middle part and release; a 4 GB commit past a 2 GB budget stays unwired).
 +    return lo;
 +}
 +
-+/* wire_mutex held */
-+static int wire_insert( size_t pos, char *start, char *end )
++/* wire_mutex held; takes the page map (or makes an empty one when NULL) */
++static int wire_insert( size_t pos, char *start, char *end, unsigned char *wired )
 +{
++    if (!wired && !(wired = calloc( WIRE_PAGES( start, end ), 1 ))) return 0;
 +    if (wire_count == wire_capacity)
 +    {
 +        size_t capacity = wire_capacity ? wire_capacity * 2 : 1024;
 +        struct wire_range *ranges = realloc( wire_ranges, capacity * sizeof(*ranges) );
-+        if (!ranges) return 0;
++        if (!ranges) { free( wired ); return 0; }
 +        wire_ranges = ranges;
 +        wire_capacity = capacity;
 +    }
 +    memmove( wire_ranges + pos + 1, wire_ranges + pos, (wire_count - pos) * sizeof(*wire_ranges) );
 +    wire_ranges[pos].start = start;
 +    wire_ranges[pos].end = end;
++    wire_ranges[pos].wired = wired;
 +    wire_count++;
 +    return 1;
 +}
 +
-+/* the pages [start, end) are no longer wired (they were unmapped); wire_mutex held */
++static size_t wire_count_wired( const unsigned char *wired, size_t from, size_t to )
++{
++    size_t n = 0;
++    for (; from < to; from++) n += wired[from] == 1;
++    return n * (host_page_mask + 1);
++}
++
++/* the pages [start, end) are gone (unmapped): no longer watched, nor wired; wire_mutex held */
 +static void wire_forget_locked( char *start, char *end )
 +{
 +    size_t i = wire_find( start );
@@ -115,16 +133,26 @@ middle part and release; a 4 GB commit past a 2 GB budget stays unwired).
 +    {
 +        struct wire_range r = wire_ranges[i];
 +        char *from = max( r.start, start ), *to = min( r.end, end );
++        size_t first = WIRE_PAGES( r.start, from ), last = WIRE_PAGES( r.start, to ), total = WIRE_PAGES( r.start, r.end );
 +
-+        wire_total -= to - from;
++        wire_total -= wire_count_wired( r.wired, first, last );
 +        if (r.start < start && r.end > end)  /* the middle of a range: split in two */
 +        {
++            unsigned char *right = malloc( total - last );
 +            wire_ranges[i].end = start;
-+            if (!wire_insert( i + 1, end, r.end )) wire_total -= r.end - end;  /* no room: counted as unwired */
++            if (right) memcpy( right, r.wired + last, total - last );
++            if (!right || !wire_insert( i + 1, end, r.end, right ))  /* no room: the right part is no longer counted */
++                wire_total -= wire_count_wired( r.wired, last, total );
 +            return;
 +        }
 +        if (r.start < start) { wire_ranges[i].end = start; i++; continue; }
-+        if (r.end > end) { wire_ranges[i].start = end; return; }
++        if (r.end > end)
++        {
++            memmove( r.wired, r.wired + last, total - last );
++            wire_ranges[i].start = end;
++            return;
++        }
++        free( r.wired );
 +        memmove( wire_ranges + i, wire_ranges + i + 1, (wire_count - i - 1) * sizeof(*wire_ranges) );
 +        wire_count--;
 +    }
@@ -142,54 +170,117 @@ middle part and release; a 4 GB commit past a 2 GB budget stays unwired).
 +    pthread_mutex_unlock( &wire_mutex );
 +}
 +
-+/* called by allocate_virtual_memory once a commit succeeded, virtual_mutex released */
++/* wire_mutex held: wires the touched pages of [cursor, cursor + 64 MB) in one range; returns where to go on */
++static char *wire_scan_step( char *cursor, unsigned char *vec )
++{
++    const size_t page = host_page_mask + 1, chunk = 64 << 20;
++    size_t i = wire_find( cursor ), first, count, p;
++    struct wire_range *r;
++    char *from, *to;
++
++    if (i >= wire_count) return NULL;
++    r = &wire_ranges[i];
++    from = max( r->start, cursor );
++    to = (size_t)(r->end - from) > chunk ? from + chunk : r->end;
++    first = WIRE_PAGES( r->start, from );
++    count = WIRE_PAGES( from, to );
++    if (mincore( from, to - from, (char *)vec )) return to;
++    for (p = 0; p < count; p++)
++    {
++        size_t run;
++        if (r->wired[first + p] || !(vec[p] & (MINCORE_INCORE | MINCORE_PAGED_OUT))) continue;
++        for (run = 1; p + run < count && !r->wired[first + p + run] && (vec[p + run] & (MINCORE_INCORE | MINCORE_PAGED_OUT)); run++) ;
++        if (wire_total + run * page > wire_budget)
++        {
++            if (!wire_full_reported++)
++                fprintf( stderr, "blackwell-wire: budget reached (%zu MB wired); the rest is left to macOS\n", wire_total >> 20 );
++            return NULL;
++        }
++        if (!mlock( from + p * page, run * page ))
++        {
++            memset( r->wired + first + p, 1, run );
++            wire_total += run * page;
++        }
++        else
++        {
++            if (wire_failures++ < 3)
++                fprintf( stderr, "blackwell-wire: could not wire %zu KB at %p (%s); %zu MB wired\n",
++                         (run * page) >> 10, from + p * page, strerror( errno ), wire_total >> 20 );
++            memset( r->wired + first + p, 2, run );   /* not asked again */
++        }
++        p += run - 1;
++    }
++    return to;
++}
++
++static void *wire_scan_thread( void *arg )
++{
++    static unsigned char vec[(64 << 20) / 4096];
++    sigset_t all;
++
++    sigfillset( &all );
++    pthread_sigmask( SIG_BLOCK, &all, NULL );   /* none of Wine's signal handlers run on this thread */
++    for (;;)
++    {
++        char *cursor = NULL;
++        usleep( wire_scan_ms * 1000 );
++        do
++        {
++            /* a chunk at a time, so an allocation or a free waits at most that long */
++            pthread_mutex_lock( &wire_mutex );
++            if (wire_total < wire_budget) cursor = wire_scan_step( cursor, vec );
++            else cursor = NULL;
++            while (wire_total >= wire_next_report)
++            {
++                fprintf( stderr, "blackwell-wire: %zu MB of this process's memory wired (budget %zu MB)\n",
++                         wire_total >> 20, wire_budget >> 20 );
++                wire_next_report += (size_t)1 << 30;
++            }
++            pthread_mutex_unlock( &wire_mutex );
++        } while (cursor);
++    }
++    return NULL;
++}
+ 
++/* called by allocate_virtual_memory once a commit succeeded, virtual_mutex released: the range is watched */
 +static void wire_commit( char *base, size_t size, ULONG type, ULONG protect, ULONG attributes )
 +{
 +    char *start = (char *)(((UINT_PTR)base + host_page_mask) & ~host_page_mask);
 +    char *end = (char *)(((UINT_PTR)base + size) & ~host_page_mask);
-+    size_t pos, len;
 +    sigset_t sigset;
-+    int err;
-+
++    size_t pos;
+ 
 +    if (!(type & MEM_COMMIT) || (type & (MEM_WRITE_WATCH | MEM_RESERVE_PLACEHOLDER))) return;
 +    if (protect != PAGE_READWRITE || (attributes & MEM_EXTENDED_PARAMETER_EC_CODE)) return;
-+    if (start >= end || (len = end - start) < wire_min || !wire_state) return;
- 
-+    server_enter_uninterrupted_section( &wire_mutex, &sigset );
-+    if (!wire_enabled()) goto done;
-+    if (wire_total + len > wire_budget)
-+    {
-+        if (!wire_full_reported++)
-+            fprintf( stderr, "blackwell-wire: budget reached (%zu MB wired); later commits are left to macOS\n",
-+                     wire_total >> 20 );
-+        goto done;
-+    }
-+    pos = wire_find( start );
-+    if (pos < wire_count && wire_ranges[pos].start < end) goto done;  /* committed again: wired already */
-+    if (!wire_insert( pos, start, end )) goto done;
-+    wire_total += len;
-+    server_leave_uninterrupted_section( &wire_mutex, &sigset );
- 
-+    /* faults the pages in now; they then stay in memory, never compressed */
-+    err = mlock( start, len ) ? errno : 0;
++    if (start >= end || (size_t)(end - start) < wire_min || !wire_state) return;
 +
 +    server_enter_uninterrupted_section( &wire_mutex, &sigset );
-+    if (err)
++    if (wire_enabled())
 +    {
 +        pos = wire_find( start );
-+        if (pos < wire_count && wire_ranges[pos].start == start && wire_ranges[pos].end == end)
-+            wire_forget_locked( start, end );
-+        if (wire_failures++ < 3)
-+            fprintf( stderr, "blackwell-wire: could not wire %zu KB at %p (%s); %zu MB wired\n",
-+                     len >> 10, start, strerror( err ), wire_total >> 20 );
++        if (pos < wire_count && wire_ranges[pos].start < end)
++        {
++            /* committed again over a part already watched: the parts not watched yet are added */
++            char *cursor = start;
++            while (cursor < end)
++            {
++                pos = wire_find( cursor );
++                if (pos < wire_count && wire_ranges[pos].start <= cursor) { cursor = wire_ranges[pos].end; continue; }
++                if (!wire_insert( pos, cursor, pos < wire_count ? min( wire_ranges[pos].start, end ) : end, NULL )) break;
++                cursor = wire_ranges[pos].end;
++            }
++        }
++        else wire_insert( pos, start, end, NULL );
++        if (!wire_thread_started)
++        {
++            pthread_t thread;
++            pthread_attr_t attr;
++            pthread_attr_init( &attr );
++            pthread_attr_setdetachstate( &attr, PTHREAD_CREATE_DETACHED );
++            wire_thread_started = !pthread_create( &thread, &attr, wire_scan_thread, NULL );
++            pthread_attr_destroy( &attr );
++        }
 +    }
-+    else while (wire_total >= wire_next_report)
-+    {
-+        fprintf( stderr, "blackwell-wire: %zu MB of this process's memory wired (budget %zu MB)\n",
-+                 wire_total >> 20, wire_budget >> 20 );
-+        wire_next_report += (size_t)1 << 30;
-+    }
-+done:
 +    server_leave_uninterrupted_section( &wire_mutex, &sigset );
 +}
 +
@@ -197,7 +288,7 @@ middle part and release; a 4 GB commit past a 2 GB budget stays unwired).
  /***********************************************************************
   *             allocate_virtual_memory
   *
-@@ -5522,6 +5696,7 @@
+@@ -5522,6 +5784,7 @@
      {
          *ret = base;
          *size_ptr = size;
@@ -205,7 +296,7 @@ middle part and release; a 4 GB commit past a 2 GB budget stays unwired).
      }
      else if (status == STATUS_NO_MEMORY)
          ERR( "out of memory for allocation, base %p size %08lx\n", base, size );
-@@ -5792,13 +5967,16 @@
+@@ -5792,13 +6055,16 @@
      else switch (type)
      {
      case MEM_DECOMMIT:

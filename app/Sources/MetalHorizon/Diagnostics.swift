@@ -444,7 +444,7 @@ enum Diagnostics {
             try? MCPServer.redact(kept.joined(separator: "\n")).write(to: staging.appendingPathComponent(name), atomically: true, encoding: .utf8)
         }
         for session in LogStore.sessions().prefix(5) {
-            for file in ["output.log", "game.log", "summary.json", "cpu.log"] {
+            for file in ["output.log", "game.log", "summary.json", "cpu.log", "vulkan.log"] {
                 copyRedacted(session.directory.appendingPathComponent(file), as: "\(session.id)-\(file)")
             }
         }

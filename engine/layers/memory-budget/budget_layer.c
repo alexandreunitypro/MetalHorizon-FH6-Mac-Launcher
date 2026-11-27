@@ -5,13 +5,18 @@
  * 5.6 GB on a 48 GB Mac with nothing running, while Forza Horizon 6 uses 12 to 15 GB of video memory. A game over its
  * budget holds its streaming back ("Débit limité" / low streaming bandwidth). This layer reports, for the device-local
  * heaps, a fixed budget sized to the Mac instead (MH_VK_BUDGET_MB, never more than the heap), and leaves everything
- * else, the usage included, as the driver says. */
+ * else, the usage included, as the driver says.
+ * With MH_VK_STATS=<file> it also writes, once a second, what the streaming does on the GPU side: sparse (tiled)
+ * binding calls and how long they take, memory allocations, the longest submit and frame, and the video memory in
+ * use against the budget, so the moment "Débit limité" appears can be read in it. */
 #include <vulkan/vulkan.h>
 #include <vulkan/vk_layer.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include <unistd.h>
 
 #define EXPORT __attribute__((visibility("default")))
 #define MAX_ENTRIES 64
@@ -24,7 +29,74 @@ struct instance_entry {
     PFN_vkGetPhysicalDeviceMemoryProperties2 next_props2_khr;
     PFN_vkDestroyInstance next_destroy;
 };
-struct device_entry { void *key; PFN_vkGetDeviceProcAddr next_gdpa; PFN_vkDestroyDevice next_destroy; };
+struct device_entry {
+    void *key;
+    PFN_vkGetDeviceProcAddr next_gdpa;
+    PFN_vkDestroyDevice next_destroy;
+    PFN_vkQueueBindSparse next_bind_sparse;
+    PFN_vkAllocateMemory next_allocate;
+    PFN_vkQueueSubmit next_submit;
+    PFN_vkQueueSubmit2 next_submit2, next_submit2_khr;
+    PFN_vkQueuePresentKHR next_present;
+};
+
+/* MH_VK_STATS: what happened during the current second */
+struct stats {
+    uint64_t bind_calls, binds, bind_ns, bind_max_ns;
+    uint64_t alloc_calls, alloc_bytes, alloc_ns, alloc_max_ns, alloc_failures;
+    uint64_t submit_calls, submit_max_ns;
+    uint64_t presents, frame_max_ns, last_present_ns;
+};
+static pthread_mutex_t stats_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct stats stats;
+static uint64_t heap_usage, heap_budget, driver_budget;
+static FILE *stats_file;
+static int stats_started;
+
+static uint64_t now_ns(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ull + ts.tv_nsec;
+}
+
+static void *stats_thread(void *arg)
+{
+    for (;;)
+    {
+        struct stats s;
+        char when[16];
+        time_t t;
+        sleep(1);
+        pthread_mutex_lock(&stats_lock);
+        s = stats;
+        memset(&stats, 0, sizeof(stats));
+        stats.last_present_ns = s.last_present_ns;
+        pthread_mutex_unlock(&stats_lock);
+        t = time(NULL);
+        strftime(when, sizeof(when), "%H:%M:%S", localtime(&t));
+        fprintf(stats_file, "%s frames %llu (longest %.1f ms) | sparse %llu calls, %llu binds, %.1f ms, longest %.1f ms | "
+                "alloc %llu, %llu MB, %.1f ms, longest %.1f ms%s | submit %llu, longest %.1f ms | video memory %llu / %llu MB (driver %llu)\n",
+                when, (unsigned long long)s.presents, s.frame_max_ns / 1e6,
+                (unsigned long long)s.bind_calls, (unsigned long long)s.binds, s.bind_ns / 1e6, s.bind_max_ns / 1e6,
+                (unsigned long long)s.alloc_calls, (unsigned long long)(s.alloc_bytes >> 20), s.alloc_ns / 1e6, s.alloc_max_ns / 1e6,
+                s.alloc_failures ? ", FAILED" : "",
+                (unsigned long long)s.submit_calls, s.submit_max_ns / 1e6,
+                (unsigned long long)(heap_usage >> 20), (unsigned long long)(heap_budget >> 20), (unsigned long long)(driver_budget >> 20));
+        fflush(stats_file);
+    }
+    return NULL;
+}
+
+static void start_stats(void)
+{
+    const char *path = getenv("MH_VK_STATS");
+    pthread_t thread;
+    if (!path || !path[0] || __atomic_exchange_n(&stats_started, 1, __ATOMIC_SEQ_CST)) return;
+    if (!(stats_file = fopen(path, "a"))) return;
+    fprintf(stats_file, "== the GPU side of the streaming, once a second (pid %d)\n", (int)getpid());
+    if (!pthread_create(&thread, NULL, stats_thread, NULL)) pthread_detach(thread);
+}
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static struct instance_entry instances[MAX_ENTRIES];
@@ -73,6 +145,9 @@ static void fix_budget(VkPhysicalDeviceMemoryProperties2 *props)
         if (!(heap->flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)) continue;
         now = target < heap->size ? target : heap->size;
         budget->heapBudget[i] = now;
+        heap_usage = budget->heapUsage[i];
+        heap_budget = now;
+        driver_budget = was;
         if (!__atomic_fetch_add(&reported, 1, __ATOMIC_RELAXED))
             fprintf(stderr, "metalhorizon-budget: heap %u of %llu MB: budget %llu MB (the driver said %llu MB, %llu MB in use)\n",
                     i, (unsigned long long)(heap->size >> 20), (unsigned long long)(now >> 20),
@@ -159,9 +234,16 @@ static VKAPI_ATTR VkResult VKAPI_CALL layer_CreateDevice(VkPhysicalDevice pd, co
         devices[i].key = key_of(*out);
         devices[i].next_gdpa = next_gdpa;
         devices[i].next_destroy = (PFN_vkDestroyDevice)next_gdpa(*out, "vkDestroyDevice");
+        devices[i].next_bind_sparse = (PFN_vkQueueBindSparse)next_gdpa(*out, "vkQueueBindSparse");
+        devices[i].next_allocate = (PFN_vkAllocateMemory)next_gdpa(*out, "vkAllocateMemory");
+        devices[i].next_submit = (PFN_vkQueueSubmit)next_gdpa(*out, "vkQueueSubmit");
+        devices[i].next_submit2 = (PFN_vkQueueSubmit2)next_gdpa(*out, "vkQueueSubmit2");
+        devices[i].next_submit2_khr = (PFN_vkQueueSubmit2)next_gdpa(*out, "vkQueueSubmit2KHR");
+        devices[i].next_present = (PFN_vkQueuePresentKHR)next_gdpa(*out, "vkQueuePresentKHR");
         break;
     }
     pthread_mutex_unlock(&lock);
+    start_stats();
     return VK_SUCCESS;
 }
 
@@ -173,13 +255,99 @@ static VKAPI_ATTR void VKAPI_CALL layer_DestroyDevice(VkDevice device, const VkA
     if (next) next(device, alloc);
 }
 
+static VKAPI_ATTR VkResult VKAPI_CALL layer_QueueBindSparse(VkQueue queue, uint32_t count, const VkBindSparseInfo *info, VkFence fence)
+{
+    struct device_entry *e = find_device(key_of(queue));
+    uint64_t binds = 0, start, took;
+    VkResult res;
+    for (uint32_t i = 0; i < count; i++)
+    {
+        for (uint32_t j = 0; j < info[i].bufferBindCount; j++) binds += info[i].pBufferBinds[j].bindCount;
+        for (uint32_t j = 0; j < info[i].imageOpaqueBindCount; j++) binds += info[i].pImageOpaqueBinds[j].bindCount;
+        for (uint32_t j = 0; j < info[i].imageBindCount; j++) binds += info[i].pImageBinds[j].bindCount;
+    }
+    start = now_ns();
+    res = e->next_bind_sparse(queue, count, info, fence);
+    took = now_ns() - start;
+    pthread_mutex_lock(&stats_lock);
+    stats.bind_calls++; stats.binds += binds; stats.bind_ns += took;
+    if (took > stats.bind_max_ns) stats.bind_max_ns = took;
+    pthread_mutex_unlock(&stats_lock);
+    return res;
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL layer_AllocateMemory(VkDevice device, const VkMemoryAllocateInfo *info, const VkAllocationCallbacks *alloc, VkDeviceMemory *out)
+{
+    struct device_entry *e = find_device(key_of(device));
+    uint64_t start = now_ns(), took;
+    VkResult res = e->next_allocate(device, info, alloc, out);
+    took = now_ns() - start;
+    pthread_mutex_lock(&stats_lock);
+    stats.alloc_calls++; stats.alloc_bytes += info->allocationSize; stats.alloc_ns += took;
+    if (took > stats.alloc_max_ns) stats.alloc_max_ns = took;
+    if (res != VK_SUCCESS) stats.alloc_failures++;
+    pthread_mutex_unlock(&stats_lock);
+    return res;
+}
+
+static void note_submit(uint64_t took)
+{
+    pthread_mutex_lock(&stats_lock);
+    stats.submit_calls++;
+    if (took > stats.submit_max_ns) stats.submit_max_ns = took;
+    pthread_mutex_unlock(&stats_lock);
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL layer_QueueSubmit(VkQueue queue, uint32_t count, const VkSubmitInfo *info, VkFence fence)
+{
+    struct device_entry *e = find_device(key_of(queue));
+    uint64_t start = now_ns();
+    VkResult res = e->next_submit(queue, count, info, fence);
+    note_submit(now_ns() - start);
+    return res;
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL layer_QueueSubmit2(VkQueue queue, uint32_t count, const VkSubmitInfo2 *info, VkFence fence)
+{
+    struct device_entry *e = find_device(key_of(queue));
+    uint64_t start = now_ns();
+    VkResult res = (e->next_submit2 ? e->next_submit2 : e->next_submit2_khr)(queue, count, info, fence);
+    note_submit(now_ns() - start);
+    return res;
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL layer_QueuePresentKHR(VkQueue queue, const VkPresentInfoKHR *info)
+{
+    struct device_entry *e = find_device(key_of(queue));
+    VkResult res = e->next_present(queue, info);
+    uint64_t now = now_ns();
+    pthread_mutex_lock(&stats_lock);
+    stats.presents++;
+    if (stats.last_present_ns && now - stats.last_present_ns > stats.frame_max_ns) stats.frame_max_ns = now - stats.last_present_ns;
+    stats.last_present_ns = now;
+    pthread_mutex_unlock(&stats_lock);
+    return res;
+}
+
 EXPORT VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL budget_GetDeviceProcAddr(VkDevice device, const char *name)
 {
     struct device_entry *e;
     if (!strcmp(name, "vkGetDeviceProcAddr")) return (PFN_vkVoidFunction)budget_GetDeviceProcAddr;
     if (!strcmp(name, "vkDestroyDevice")) return (PFN_vkVoidFunction)layer_DestroyDevice;
     e = device ? find_device(key_of(device)) : NULL;
-    return e ? e->next_gdpa(device, name) : NULL;
+    if (!e) return NULL;
+    if (getenv("MH_VK_STATS"))
+    {
+        PFN_vkVoidFunction next = e->next_gdpa(device, name);
+        if (!next) return NULL;
+        if (!strcmp(name, "vkQueueBindSparse")) return (PFN_vkVoidFunction)layer_QueueBindSparse;
+        if (!strcmp(name, "vkAllocateMemory")) return (PFN_vkVoidFunction)layer_AllocateMemory;
+        if (!strcmp(name, "vkQueueSubmit")) return (PFN_vkVoidFunction)layer_QueueSubmit;
+        if (!strcmp(name, "vkQueueSubmit2") || !strcmp(name, "vkQueueSubmit2KHR")) return (PFN_vkVoidFunction)layer_QueueSubmit2;
+        if (!strcmp(name, "vkQueuePresentKHR")) return (PFN_vkVoidFunction)layer_QueuePresentKHR;
+        return next;
+    }
+    return e->next_gdpa(device, name);
 }
 
 EXPORT VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL budget_GetInstanceProcAddr(VkInstance instance, const char *name)
