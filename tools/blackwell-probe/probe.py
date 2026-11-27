@@ -364,74 +364,91 @@ def start():
         t0 = time.time()
         ru = rusage(pid)
         if ru is None:
-            break
-        dt = t0 - prev_t
-        rec = {"t": time.strftime("%H:%M:%S"), "tick": tick}
-        th = threads(pid)
-        rec["threads"] = th
-        if prev_ru:
-            cpu_ns = ((ru["user_time"] - prev_ru["user_time"]) + (ru["system_time"] - prev_ru["system_time"])) * TICK_NS
-            rec["cpu_pct"] = round(cpu_ns / (dt * 1e9) * 100, 1)
-            rec["user_pct"] = round((ru["user_time"] - prev_ru["user_time"]) * TICK_NS / (dt * 1e9) * 100, 1)
-            rec["sys_pct"] = round((ru["system_time"] - prev_ru["system_time"]) * TICK_NS / (dt * 1e9) * 100, 1)
-            for k in ("diskio_bytesread", "diskio_byteswritten", "logical_writes", "instructions", "cycles",
-                      "billed_energy", "interrupt_wkups", "pkg_idle_wkups", "pageins"):
-                rec[k + "_s"] = rate(ru, prev_ru, k, dt)
-            if rec.get("cycles_s"):
-                rec["ipc"] = round((rec.get("instructions_s") or 0) / rec["cycles_s"], 2)
-        rec["resident_mb"] = ru["resident_size"] // 1048576
-        rec["footprint_mb"] = ru["phys_footprint"] // 1048576
-        rec["peak_footprint_mb"] = ru["lifetime_max_phys_footprint"] // 1048576
-        rec["proc"] = proc_cpu_mem(pid)
-        rec["gpu"] = gpu()
-        v = vm()
-        rec["vm"] = {k: v.get(k) for k in ("pages_free", "pages_active", "pages_inactive", "pages_wired_down",
-                                           "pages_occupied_by_compressor", "pages_purgeable", "swap_used_mb", "pressure_level")}
-        if prev_vm:
-            for k in ("pageins", "pageouts", "swapins", "swapouts", "compressions", "decompressions"):
-                if k in v and k in prev_vm:
-                    rec["vm"][k + "_s"] = round((v[k] - prev_vm[k]) / dt, 1)
-        rec["helpers"] = {name: [proc_cpu_mem(p) for p in pids_named(frag)][:3] for name, frag in
-                          (("wineserver", "wineserver"), ("xodus_service", "xodus-service"), ("winedevice", "winedevice"),
-                           ("metalhorizon", "MetalHorizon.app/Contents/MacOS"))}
-        tp = top_pid(pid, prev_task, dt)
-        prev_task = tp.pop("_raw")
-        rec["top"] = tp
-        if tick % 2 == 0:
-            rec["disk"] = disk()
-        if tick % 5 == 0:
-            rec["read_latency_ms"] = read_latency(archive)
-            rec["files"] = open_files(pid)
-            rec["net"] = net(pid)
-            rec["system"] = system_misc()
-            rec["busiest"] = busiest()
-            rec["spotlight_cpu"] = sum(proc_cpu_mem(p).get("cpu", 0) for p in pids_named("mds_stores"))
-            rec["time_machine"] = "Running = 1" in run(["tmutil", "status"])
-        if game_log:
-            counts, log_pos = log_counts(game_log, log_pos)
-            rec["log"] = counts
-        if tick % 22 == 0:
-            rec["stacks"] = stacks(pid, folder, tick)
-        if tick % 30 == 0:
-            new = set(glob.glob(os.path.join(HOME, "Library/Logs/DiagnosticReports/*"))) - crashes_before
-            rec["new_crash_reports"] = [os.path.basename(n) for n in new]
-            errs = run(["log", "show", "--last", "60s", "--style", "compact", "--predicate",
-                        f"processID == {pid} AND messageType == error"], timeout=20)
-            rec["macos_log_errors"] = max(len(errs.splitlines()) - 1, 0)
-        # detections
-        flags = []
-        if (rec.get("gpu", {}).get("Device Utilization %") or 0) > 95:
-            flags.append("gpu>95%")
-        if th["disk_wait"] >= 3:
-            flags.append(f"{th['disk_wait']} threads in disk wait")
-        if rec.get("read_latency_ms") and rec["read_latency_ms"] > 50:
-            flags.append(f"slow disk read {rec['read_latency_ms']} ms")
-        if str(v.get("pressure_level")) not in ("1", "", "None"):
-            flags.append(f"memory pressure {v.get('pressure_level')}")
-        rec["flags"] = flags
-        timeline.write(redact(json.dumps(rec)) + "\n")
-        timeline.flush()
-        prev_ru, prev_t, prev_vm, tick = ru, t0, v, tick + 1
+            # the process followed ended (a short-lived launch, or the game itself): look for the game again
+            for _ in range(30):
+                pid = game_pid()
+                if pid and rusage(pid):
+                    break
+                time.sleep(2)
+            else:
+                break
+            ru, prev_ru, prev_task = rusage(pid), None, None
+            archive = game_archive(pid)
+            print(f"following pid {pid}", flush=True)
+            continue
+        try:
+            tick_once = True
+            dt = t0 - prev_t
+            rec = {"t": time.strftime("%H:%M:%S"), "tick": tick}
+            th = threads(pid)
+            rec["threads"] = th
+            if prev_ru:
+                cpu_ns = ((ru["user_time"] - prev_ru["user_time"]) + (ru["system_time"] - prev_ru["system_time"])) * TICK_NS
+                rec["cpu_pct"] = round(cpu_ns / (dt * 1e9) * 100, 1)
+                rec["user_pct"] = round((ru["user_time"] - prev_ru["user_time"]) * TICK_NS / (dt * 1e9) * 100, 1)
+                rec["sys_pct"] = round((ru["system_time"] - prev_ru["system_time"]) * TICK_NS / (dt * 1e9) * 100, 1)
+                for k in ("diskio_bytesread", "diskio_byteswritten", "logical_writes", "instructions", "cycles",
+                          "billed_energy", "interrupt_wkups", "pkg_idle_wkups", "pageins"):
+                    rec[k + "_s"] = rate(ru, prev_ru, k, dt)
+                if rec.get("cycles_s"):
+                    rec["ipc"] = round((rec.get("instructions_s") or 0) / rec["cycles_s"], 2)
+            rec["resident_mb"] = ru["resident_size"] // 1048576
+            rec["footprint_mb"] = ru["phys_footprint"] // 1048576
+            rec["peak_footprint_mb"] = ru["lifetime_max_phys_footprint"] // 1048576
+            rec["proc"] = proc_cpu_mem(pid)
+            rec["gpu"] = gpu()
+            v = vm()
+            rec["vm"] = {k: v.get(k) for k in ("pages_free", "pages_active", "pages_inactive", "pages_wired_down",
+                                               "pages_occupied_by_compressor", "pages_purgeable", "swap_used_mb", "pressure_level")}
+            if prev_vm:
+                for k in ("pageins", "pageouts", "swapins", "swapouts", "compressions", "decompressions"):
+                    if k in v and k in prev_vm:
+                        rec["vm"][k + "_s"] = round((v[k] - prev_vm[k]) / dt, 1)
+            rec["helpers"] = {name: [proc_cpu_mem(p) for p in pids_named(frag)][:3] for name, frag in
+                              (("wineserver", "wineserver"), ("xodus_service", "xodus-service"), ("winedevice", "winedevice"),
+                               ("metalhorizon", "MetalHorizon.app/Contents/MacOS"))}
+            tp = top_pid(pid, prev_task, dt)
+            prev_task = tp.pop("_raw")
+            rec["top"] = tp
+            if tick % 2 == 0:
+                rec["disk"] = disk()
+            if tick % 5 == 0:
+                rec["read_latency_ms"] = read_latency(archive)
+                rec["files"] = open_files(pid)
+                rec["net"] = net(pid)
+                rec["system"] = system_misc()
+                rec["busiest"] = busiest()
+                rec["spotlight_cpu"] = sum(proc_cpu_mem(p).get("cpu", 0) for p in pids_named("mds_stores"))
+                rec["time_machine"] = "Running = 1" in run(["tmutil", "status"])
+            if game_log:
+                counts, log_pos = log_counts(game_log, log_pos)
+                rec["log"] = counts
+            if tick % 22 == 0:
+                rec["stacks"] = stacks(pid, folder, tick)
+            if tick % 30 == 0:
+                new = set(glob.glob(os.path.join(HOME, "Library/Logs/DiagnosticReports/*"))) - crashes_before
+                rec["new_crash_reports"] = [os.path.basename(n) for n in new]
+                errs = run(["log", "show", "--last", "60s", "--style", "compact", "--predicate",
+                            f"processID == {pid} AND messageType == error"], timeout=20)
+                rec["macos_log_errors"] = max(len(errs.splitlines()) - 1, 0)
+            # detections
+            flags = []
+            if (rec.get("gpu", {}).get("Device Utilization %") or 0) > 95:
+                flags.append("gpu>95%")
+            if th["disk_wait"] >= 3:
+                flags.append(f"{th['disk_wait']} threads in disk wait")
+            if rec.get("read_latency_ms") and rec["read_latency_ms"] > 50:
+                flags.append(f"slow disk read {rec['read_latency_ms']} ms")
+            if str(v.get("pressure_level")) not in ("1", "", "None"):
+                flags.append(f"memory pressure {v.get('pressure_level')}")
+            rec["flags"] = flags
+            timeline.write(redact(json.dumps(rec)) + "\n")
+            timeline.flush()
+            prev_ru, prev_t, prev_vm, tick = ru, t0, v, tick + 1
+        except Exception as error:
+            with open(os.path.join(folder, "errors.log"), "a") as fh:
+                fh.write(f"{time.strftime('%H:%M:%S')} tick {tick}: {error!r}\n")
+            prev_t, tick = t0, tick + 1
         time.sleep(max(0.0, 2.0 - (time.time() - t0)))
     timeline.close()
     print("game gone: writing the report", flush=True)
