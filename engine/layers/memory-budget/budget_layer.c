@@ -38,7 +38,14 @@ struct device_entry {
     PFN_vkQueueSubmit next_submit;
     PFN_vkQueueSubmit2 next_submit2, next_submit2_khr;
     PFN_vkQueuePresentKHR next_present;
+    PFN_vkGetDeviceQueue next_get_queue;
+    PFN_vkGetDeviceQueue2 next_get_queue2;
 };
+
+/* which Vulkan queue the work goes to: the queues the app fetched, and what each got during the current second */
+#define MAX_QUEUES 32
+static struct { VkQueue queue; uint32_t family, index; uint64_t submits, binds; } queues[MAX_QUEUES];
+static int queue_count;
 
 /* MH_VK_STATS: what happened during the current second */
 struct stats {
@@ -83,6 +90,20 @@ static void *stats_thread(void *arg)
                 s.alloc_failures ? ", FAILED" : "",
                 (unsigned long long)s.submit_calls, s.submit_max_ns / 1e6,
                 (unsigned long long)(heap_usage >> 20), (unsigned long long)(heap_budget >> 20), (unsigned long long)(driver_budget >> 20));
+        {
+            /* the per-queue part, appended: "queue family.index submits/binds" for the queues that got work */
+            char part[1024]; int n = 0;
+            pthread_mutex_lock(&stats_lock);
+            for (int i = 0; i < queue_count && n < (int)sizeof(part) - 48; i++)
+            {
+                if (queues[i].submits || queues[i].binds)
+                    n += snprintf(part + n, sizeof(part) - n, " q%u.%u %llu/%llu", queues[i].family, queues[i].index,
+                                  (unsigned long long)queues[i].submits, (unsigned long long)queues[i].binds);
+                queues[i].submits = queues[i].binds = 0;
+            }
+            pthread_mutex_unlock(&stats_lock);
+            if (n) fprintf(stats_file, "%s   per queue (submits/binds):%s\n", when, part);
+        }
         fflush(stats_file);
     }
     return NULL;
@@ -240,6 +261,8 @@ static VKAPI_ATTR VkResult VKAPI_CALL layer_CreateDevice(VkPhysicalDevice pd, co
         devices[i].next_submit2 = (PFN_vkQueueSubmit2)next_gdpa(*out, "vkQueueSubmit2");
         devices[i].next_submit2_khr = (PFN_vkQueueSubmit2)next_gdpa(*out, "vkQueueSubmit2KHR");
         devices[i].next_present = (PFN_vkQueuePresentKHR)next_gdpa(*out, "vkQueuePresentKHR");
+        devices[i].next_get_queue = (PFN_vkGetDeviceQueue)next_gdpa(*out, "vkGetDeviceQueue");
+        devices[i].next_get_queue2 = (PFN_vkGetDeviceQueue2)next_gdpa(*out, "vkGetDeviceQueue2");
         break;
     }
     pthread_mutex_unlock(&lock);
@@ -253,6 +276,47 @@ static VKAPI_ATTR void VKAPI_CALL layer_DestroyDevice(VkDevice device, const VkA
     PFN_vkDestroyDevice next = e ? e->next_destroy : NULL;
     if (e) { pthread_mutex_lock(&lock); memset(e, 0, sizeof(*e)); pthread_mutex_unlock(&lock); }
     if (next) next(device, alloc);
+}
+
+/* stats_lock held */
+static void note_queue(VkQueue queue, int submits, uint64_t binds)
+{
+    static int trace = -1;
+    if (trace < 0) trace = getenv("MH_VK_TRACE") != NULL;
+    for (int i = 0; i < queue_count; i++)
+        if (queues[i].queue == queue)
+        {
+            queues[i].submits += submits; queues[i].binds += binds;
+            if (trace && stats_file) fprintf(stats_file, "trace %.3f ms %s on q%u.%u\n", now_ns() / 1e6, submits ? "submit" : "bind", queues[i].family, queues[i].index);
+            return;
+        }
+}
+
+static void remember_queue(VkQueue queue, uint32_t family, uint32_t index)
+{
+    pthread_mutex_lock(&stats_lock);
+    for (int i = 0; i < queue_count; i++) if (queues[i].queue == queue) { pthread_mutex_unlock(&stats_lock); return; }
+    if (queue_count < MAX_QUEUES)
+    {
+        queues[queue_count].queue = queue; queues[queue_count].family = family; queues[queue_count].index = index;
+        queue_count++;
+        if (stats_file) { fprintf(stats_file, "queue %u.%u fetched (%d so far)\n", family, index, queue_count); fflush(stats_file); }
+    }
+    pthread_mutex_unlock(&stats_lock);
+}
+
+static VKAPI_ATTR void VKAPI_CALL layer_GetDeviceQueue(VkDevice device, uint32_t family, uint32_t index, VkQueue *out)
+{
+    struct device_entry *e = find_device(key_of(device));
+    e->next_get_queue(device, family, index, out);
+    if (*out) remember_queue(*out, family, index);
+}
+
+static VKAPI_ATTR void VKAPI_CALL layer_GetDeviceQueue2(VkDevice device, const VkDeviceQueueInfo2 *info, VkQueue *out)
+{
+    struct device_entry *e = find_device(key_of(device));
+    e->next_get_queue2(device, info, out);
+    if (*out) remember_queue(*out, info->queueFamilyIndex, info->queueIndex);
 }
 
 static VKAPI_ATTR VkResult VKAPI_CALL layer_QueueBindSparse(VkQueue queue, uint32_t count, const VkBindSparseInfo *info, VkFence fence)
@@ -271,6 +335,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL layer_QueueBindSparse(VkQueue queue, uint3
     took = now_ns() - start;
     pthread_mutex_lock(&stats_lock);
     stats.bind_calls++; stats.binds += binds; stats.bind_ns += took;
+    note_queue(queue, 0, binds ? binds : 1);
     if (took > stats.bind_max_ns) stats.bind_max_ns = took;
     pthread_mutex_unlock(&stats_lock);
     return res;
@@ -290,9 +355,10 @@ static VKAPI_ATTR VkResult VKAPI_CALL layer_AllocateMemory(VkDevice device, cons
     return res;
 }
 
-static void note_submit(uint64_t took)
+static void note_submit(VkQueue queue, uint64_t took)
 {
     pthread_mutex_lock(&stats_lock);
+    note_queue(queue, 1, 0);
     stats.submit_calls++;
     if (took > stats.submit_max_ns) stats.submit_max_ns = took;
     pthread_mutex_unlock(&stats_lock);
@@ -303,7 +369,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL layer_QueueSubmit(VkQueue queue, uint32_t 
     struct device_entry *e = find_device(key_of(queue));
     uint64_t start = now_ns();
     VkResult res = e->next_submit(queue, count, info, fence);
-    note_submit(now_ns() - start);
+    note_submit(queue, now_ns() - start);
     return res;
 }
 
@@ -312,7 +378,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL layer_QueueSubmit2(VkQueue queue, uint32_t
     struct device_entry *e = find_device(key_of(queue));
     uint64_t start = now_ns();
     VkResult res = (e->next_submit2 ? e->next_submit2 : e->next_submit2_khr)(queue, count, info, fence);
-    note_submit(now_ns() - start);
+    note_submit(queue, now_ns() - start);
     return res;
 }
 
@@ -345,6 +411,8 @@ EXPORT VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL budget_GetDeviceProcAddr(VkDevic
         if (!strcmp(name, "vkQueueSubmit")) return (PFN_vkVoidFunction)layer_QueueSubmit;
         if (!strcmp(name, "vkQueueSubmit2") || !strcmp(name, "vkQueueSubmit2KHR")) return (PFN_vkVoidFunction)layer_QueueSubmit2;
         if (!strcmp(name, "vkQueuePresentKHR")) return (PFN_vkVoidFunction)layer_QueuePresentKHR;
+        if (!strcmp(name, "vkGetDeviceQueue")) return (PFN_vkVoidFunction)layer_GetDeviceQueue;
+        if (!strcmp(name, "vkGetDeviceQueue2")) return (PFN_vkVoidFunction)layer_GetDeviceQueue2;
         return next;
     }
     return e->next_gdpa(device, name);
