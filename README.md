@@ -1,4 +1,6 @@
 # MetalHorizon X
+<img width="1351" height="898" alt="Capture d’écran 2026-11-24 à 21 32 01" src="https://github.com/user-attachments/assets/187382e9-b001-401e-8cb9-d68d7468cd88" />
+*GamePlay on the M5 Max 64Gb MacBook Pro at Max settings
 
 **The most complete way to play Forza Horizon 6 on a Mac: your own copy from the Xbox / Microsoft Store, PC Game
 Pass or Steam, on Apple silicon. One app, one button, 60 frames a second on an M5 Pro.**
@@ -6,7 +8,7 @@ Pass or Steam, on Apple silicon. One app, one button, 60 frames a second on an M
 **[⬇ Download the latest version](../../releases/latest)** · **[☕ Support it on Buy Me a Coffee](https://buymeacoffee.com/zaidalexandre)** · **[Report a problem](../../issues)**
 
 I am committed to patching as many bugs as possible and resolving as many issues as I can: report them in
-[Issues](../../issues), and I will release a fix within 24 hours.
+[Issues](../../issues), and I will release a fix within 24 hours between Friday and the whole week ends only otherwise except a fix by Friday. Don't hesitate—be demanding! Please point out the slightest disturbance or imperfection, and I will be happy to take care of it.
 
 Forza Horizon 5, 4, 3, 2 and 1 support is coming very soon, and Forza Motorsport (2023) as a world first.
 
@@ -154,7 +156,6 @@ details in [SPONSORS.md](SPONSORS.md).
 
 ## Credits
 
-- [Highball](https://github.com/gauthierpiarrette/highball) and
   [highball-engine](https://github.com/gauthierpiarrette/highball-engine), by Gauthier Piarrette (GPL-3.0): the
   DirectX 12 shim, Wine patches, the native route and the Forza recipe.
 - [Ferestre](https://github.com/icex/ferestre), by icex: Wine patches for the Xbox edition.
