@@ -447,6 +447,12 @@ enum Diagnostics {
             for file in ["output.log", "game.log", "summary.json", "cpu.log", "vulkan.log", "reads.log"] {
                 copyRedacted(session.directory.appendingPathComponent(file), as: "\(session.id)-\(file)")
             }
+            // Blackwell NEXT's freeze captures (GameCPURecorder): the stacks, and the memory map that names them
+            let captures = ((try? fm.contentsOfDirectory(atPath: session.directory.path)) ?? [])
+                .filter { $0.hasPrefix("freeze-") || $0 == "vmmap.txt" }.sorted()
+            for file in captures {
+                copyRedacted(session.directory.appendingPathComponent(file), as: "\(session.id)-\(file)")
+            }
         }
         for name in ["xodus-service.log", "steam-window.log", "steam-install.log", "steam-prefix.log", "updater.log",
                      "repairs.log", "repairs.json", "frame-generation.log"] {
