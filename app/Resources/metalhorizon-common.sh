@@ -66,6 +66,44 @@ mh_native_engine_env() {
     export WINEDLLOVERRIDES="mscoree,mshtml=;winemenubuilder.exe=d${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}"
 }
 
+# Blackwell Memory Guard (test, not published). "Débit limité" on a 48 GB Mac was the game's own data in the macOS
+# compressor (13 GB of it, 35,000 decompressions a second), not a lack of computing power; its GPU memory is wired by
+# Metal and never compressed. So:
+#  - the video memory the game is told it has follows the Mac: 16 GB -> 8 GB, 24 GB -> 16 GB, 48 GB -> 24 GB,
+#    64 GB -> 32 GB, half the memory otherwise;
+#  - the memory the game commits is wired as it commits it (the native engine's ntdll, WINE_WIRE_*), so macOS
+#    neither compresses nor pages it out, up to what is left once the GPU and macOS have theirs: the memory, less the
+#    video memory, less a quarter of it for macOS and the other apps (6 GB at least). Past that, macOS manages the
+#    rest as before. The kernel itself refuses to wire past its own limit, and the game still runs then.
+# MH_MEMORY_GUARD=0 turns the wiring off; MH_GPU_MB and MH_WIRE_BUDGET_MB override the sizes.
+# mh_memory_plan <memory in MB> prints "<video MB> <shared MB> <wire budget MB>".
+mh_memory_plan() {
+    local mem=$1 gpu shared reserve wire
+    if [ "$mem" -ge 22528 ] && [ "$mem" -lt 32768 ]; then gpu=16384    # 24 GB Macs
+    else gpu=$(( mem / 2 )); fi
+    shared=$(( mem / 4 )); [ "$shared" -gt 8192 ] && shared=8192
+    reserve=$(( mem / 4 )); [ "$reserve" -lt 6144 ] && reserve=6144
+    wire=$(( mem - gpu - reserve )); [ "$wire" -lt 0 ] && wire=0
+    echo "$gpu $shared $wire"
+}
+
+mh_memory_guard() {
+    local mem=$(( $(sysctl -n hw.memsize) / 1048576 )) gpu shared wire limit
+    read -r gpu shared wire <<< "$(mh_memory_plan "$mem")"
+    MH_GPU_MB="${MH_GPU_MB:-$gpu}" MH_SHARED_MB="$shared"
+    wire="${MH_WIRE_BUDGET_MB:-$wire}"
+    # never more than the kernel lets one process wire
+    limit=$(( $(sysctl -n vm.user_wire_limit 2>/dev/null || echo 0) / 1048576 ))
+    [ "$limit" -gt 0 ] && [ "$wire" -gt "$limit" ] && wire=$limit
+    if [ "${MH_MEMORY_GUARD:-1}" = "0" ] || [ "$wire" -le 0 ]; then
+        unset WINE_WIRE_BUDGET_MB WINE_WIRE_PROCESS
+        echo "  memory guard: off; video memory $MH_GPU_MB MB of $mem MB"
+    else
+        export WINE_WIRE_BUDGET_MB="$wire" WINE_WIRE_PROCESS="forzahorizon6.exe"
+        echo "  memory guard: video memory $MH_GPU_MB MB, up to $wire MB of the game's memory kept uncompressed, of $mem MB"
+    fi
+}
+
 # The game on the native engine: Highball's Forza Horizon 6 route (highball-db recipes/games/forza-horizon-6.json,
 # previewRoute, measured on an M4 at an even 30 frames a second with no hitch over 150 ms). Direct3D 12 through
 # vkd3d-proton with DXVK's DXGI, both from the renderers overlay; FEX's switches for a program whose copy protection
@@ -89,9 +127,17 @@ mh_native_game_env() {
     export HB_FEX_PRIVATE_CHURN=20000 HB_DIRECT_CONTINUE=1 HB_FEX_MAPJIT=1 HB_FEX_SMC_RETIRE=1 HB_FEX_SMC_REINSTATE=1
     export HB_FEX_SMC_RETIRE_FAULTS=1 HB_FEX_CALLRET_EPOCH=1 HB_FEX_SMC_CACHE_FILTER=1 HB_FEX_SMC_REPLAY=0
     export FEX_SMCCHECKS=mtrack FEX_DISKCACHE=0
-    # The GPU the game sees through DXGI, and DXVK's memory budget (three eighths of the Mac's memory).
-    local mem_mb=$(( $(sysctl -n hw.memsize) / 1048576 ))
-    export DXVK_CONFIG="dxgi.maxVideoMemoryBudget=$(( mem_mb * 3 / 8 ));dxgi.maxDeviceMemory=8192;dxgi.maxSharedMemory=8192;dxgi.customVendorId=8086;dxgi.customDeviceId=56a1;dxgi.customDeviceDesc=\"Intel(R) Arc(TM) A750 Graphics\""
+    # The GPU the game sees through DXGI, its video memory sized to this Mac, and the game's memory kept out of the
+    # macOS compressor (Blackwell Memory Guard, below).
+    mh_memory_guard
+    # the budget the game streams against: KosmicKrisp derives it from what macOS has free (5.6 GB on a 48 GB Mac),
+    # far under the 12 to 15 GB the game uses, and a game over its budget holds its streaming back. The app's layer
+    # reports the video memory above instead (engine/layers/memory-budget).
+    local layers="${MH_VK_LAYERS:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/vulkan-layers}"
+    if [ "${MH_MEMORY_GUARD:-1}" != "0" ] && [ -f "$layers/VkLayer_metalhorizon_memory_budget.json" ]; then
+        export VK_ADD_LAYER_PATH="$layers" VK_INSTANCE_LAYERS="VK_LAYER_METALHORIZON_memory_budget" MH_VK_BUDGET_MB="$MH_GPU_MB"
+    fi
+    export DXVK_CONFIG="dxgi.maxVideoMemoryBudget=$MH_GPU_MB;dxgi.maxDeviceMemory=$MH_GPU_MB;dxgi.maxSharedMemory=$MH_SHARED_MB;dxgi.customVendorId=8086;dxgi.customDeviceId=56a1;dxgi.customDeviceDesc=\"Intel(R) Arc(TM) A750 Graphics\""
     # The frame cap: the route's 30 unless the player chose one. Metal holds each frame for its vsync slot when the cap
     # divides 60 and 120 Hz (Highball's present pacing), which is what makes 30 even rather than 30 on average.
     local cap="${MH_MAX_FPS:-0}"; [ "$cap" -gt 0 ] 2>/dev/null || cap=30

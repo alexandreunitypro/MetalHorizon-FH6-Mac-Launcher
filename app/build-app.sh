@@ -41,6 +41,8 @@ done
 [ -f components.json ] || { echo "STOP: no app/components.json (bash app/update-components.sh)"; exit 1; }
 cp components.json "$RES/components.json"
 cp Resources/fh6-native-UserConfigSelections.xml "$RES/"   # the native route's first-start graphics settings
+# Blackwell Memory Guard (test): the Vulkan layer that gives the native route a video memory budget sized to the Mac
+bash ../engine/layers/memory-budget/build.sh "$RES/vulkan-layers"
 cp -R Localization/*.lproj "$RES/"   # the screens in the Mac's language (Localization/generate.py)
 # Where the players' reports go: the developer's Mac (tools/reports-receiver writes app/report-endpoint.json, kept out of
 # git). Without it, the app keeps the feedback window and opens a GitHub issue for a problem report.

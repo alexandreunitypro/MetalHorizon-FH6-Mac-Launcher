@@ -1,0 +1,16 @@
+{
+    "file_format_version": "1.2.0",
+    "layer": {
+        "name": "VK_LAYER_METALHORIZON_memory_budget",
+        "type": "GLOBAL",
+        "library_path": "./libVkLayer_metalhorizon_memory_budget.dylib",
+        "api_version": "1.4.0",
+        "implementation_version": "1",
+        "description": "MetalHorizon: a video memory budget sized to the Mac",
+        "functions": {
+            "vkGetInstanceProcAddr": "budget_GetInstanceProcAddr",
+            "vkGetDeviceProcAddr": "budget_GetDeviceProcAddr",
+            "vkNegotiateLoaderLayerInterfaceVersion": "budget_NegotiateLoaderLayerInterfaceVersion"
+        }
+    }
+}
