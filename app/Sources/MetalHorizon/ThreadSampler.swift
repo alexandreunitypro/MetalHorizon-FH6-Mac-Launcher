@@ -66,8 +66,15 @@ enum ThreadSampler {
         guard (try? pgrep.run()) != nil else { return nil }
         pgrep.waitUntilExit()
         let text = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        // the process using the most threads is the game (a launcher or a wrapper names it too)
-        return text.split(separator: "\n").compactMap { pid_t($0) }.max { sample(pid: $0).count < sample(pid: $1).count }
+        // the game itself, not xodus (its command line names the game too), and the one with the most threads
+        return text.split(separator: "\n").compactMap { pid_t($0) }
+            .filter { !executablePath(of: $0).lowercased().contains("xodus") }
+            .max { sample(pid: $0).count < sample(pid: $1).count }
+    }
+
+    static func executablePath(of pid: pid_t) -> String {
+        var buffer = [CChar](repeating: 0, count: 4096)
+        return proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 ? String(cString: buffer) : ""
     }
 }
 
@@ -102,7 +109,8 @@ final class GameCPURecorder {
     }
 
     private func tick() {
-        if pid == nil || ThreadSampler.sample(pid: pid!).isEmpty {
+        // the game's process can start after the run does (xodus first): looked for again until it has its threads
+        if pid == nil || ThreadSampler.sample(pid: pid!).count < 40 {
             pid = ThreadSampler.gamePID()
             previous = []
         }
