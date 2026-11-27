@@ -245,6 +245,12 @@ final class LauncherModel: ObservableObject {
         // frame generation (MetalDuck, Settings › Graphics) runs while the game does
         didSet {
             if (activity == .game) != (oldValue == .game) { FrameGeneration.shared.gameStateChanged(playing: activity == .game) }
+            // Blackwell NEXT: where the game's CPU goes, in the session's cpu.log (ThreadSampler.swift)
+            if activity == .game, oldValue != .game, let directory = session?.directory {
+                GameCPURecorder.shared.start(sessionDirectory: directory, route: runRoute?.rawValue ?? edition.rawValue)
+            } else if activity != .game, oldValue == .game {
+                GameCPURecorder.shared.stop()
+            }
             // the reports wait while the game runs or downloads (Feedback/ReportOutbox.swift)
             ReportOutbox.shared.paused = activity == .game || activity == .download
         }
