@@ -1,0 +1,375 @@
+kernelbase, ntdll: overlapped reads of disk files run in parallel (MetalHorizon, test, not published)
+
+Wine has no asynchronous I/O on regular files: an overlapped ReadFile on a disk file does its pread in the thread that
+asked, then says STATUS_PENDING. A game streaming its world with many reads in flight gets them one at a time. Forza
+Horizon 6's "Débit limité" ("the game detected the streams slowing down: reduced disk throughput or limited
+processor resources") came with the game reading 17 to 180 MB/s while neither the disk nor any core was busy.
+
+With WINE_PARALLEL_READS=<threads>, an overlapped ReadFile on a disk file opened for asynchronous I/O goes to a pool of
+that many threads of the engine's own (THREAD_CREATE_FLAGS_SKIP_THREAD_ATTACH: the game's DLLs are not told), and
+returns ERROR_IO_PENDING at once. Each thread calls NtReadFile with the game's own arguments on a duplicate of its
+handle, so the OVERLAPPED, its event and the completion port are filled, set and posted exactly as before, only
+later and in parallel. GetOverlappedResult(Ex) without an event waits for the OVERLAPPED itself (RtlWaitOnAddress):
+Wine's file object is signalled as soon as no server request is pending. ReadFileEx (completion routines), other
+kinds of files and synchronous handles keep Wine's path. WINE_PARALLEL_READS_LOG=<unix path> writes what the process
+reads every 2 s (reads/s, MB/s, sizes, how many at once, time per read, and the reads left on Wine's path).
+ntdll: set_sync_iosb writes the count before the status, released, as Windows and set_async_iosb() do; a read finished
+on another thread was otherwise seen done with a count of 0.
+
+Tested without the game (engine/tests/parallel-reads), x86-64 under FEX, random 256 KB reads of an uncached 16 GB
+file, 32 in flight: 1368-1782 MB/s before, 5196-6565 MB/s after (macOS itself: 7775 MB/s on an uncached file).
+correct.exe, three runs each way: same bytes as plain reads (64 in flight), GetOverlappedResult without an event
+waiting and polling, end of file (a short read, then ERROR_HANDLE_EOF), and all 32 completions arriving on a port
+whose file handle was closed with the reads in flight.
+
+--- a/dlls/kernelbase/file.c
++++ b/dlls/kernelbase/file.c
+@@ -3342,10 +3342,271 @@
+         return FILE_TYPE_PIPE;
+     default:
+         return FILE_TYPE_DISK;
++    }
++}
++
++
++/* Blackwell parallel reads (MetalHorizon, 2026-11-27).
++ *
++ * Wine has no asynchronous I/O on regular files: an overlapped ReadFile on a disk file does its pread right there, in
++ * the thread that asked, and only then says STATUS_PENDING. A game that streams its world by asking for many pieces at
++ * once (Forza Horizon 6: "Débit limité", the streams slowed down) gets them one at a time: 1.4 to 1.7 GB/s whether it
++ * keeps 1 or 32 reads in flight, where macOS reads 7.8 GB/s from the same disk with 32 in flight.
++ * With WINE_PARALLEL_READS=<threads>, an overlapped ReadFile on a disk file opened for asynchronous I/O is handed to a
++ * pool of that many threads of the engine's own (hidden from the game's DLLs), and ReadFile returns ERROR_IO_PENDING at
++ * once, as Windows does. Each thread calls NtReadFile with the game's own arguments on a duplicate of its handle, so the
++ * OVERLAPPED, its event and the completion port are filled, set and posted exactly as before; only later and in
++ * parallel. GetOverlappedResult without an event waits for the OVERLAPPED itself (Wine's file object is signalled
++ * as soon as no server request is pending, so it would not wait). Reads with a completion routine (ReadFileEx), on
++ * other kinds of files, or without an offset keep Wine's own path. Unset, nothing changes.
++ * WINE_PARALLEL_READS_LOG=<unix path>: what the process reads, every 2 s (to see how a game streams). */
++
++struct par_job
++{
++    struct par_job *next;
++    HANDLE file, event;
++    void *cvalue;
++    OVERLAPPED *overlapped;
++    void *buffer;
++    DWORD count;
++    LARGE_INTEGER offset;
++};
++
++static SRWLOCK par_lock = SRWLOCK_INIT;
++static CONDITION_VARIABLE par_cond = CONDITION_VARIABLE_INIT;
++static struct par_job *par_head, *par_tail;
++static LONG par_state = -1, par_threads, par_idle, par_max;
++static LONG par_queued;   /* jobs waiting or running */
++
++#define PAR_SET_SIZE 16384   /* OVERLAPPEDs in flight (a power of two) */
++static OVERLAPPED *par_set[PAR_SET_SIZE];
++
++/* what the process reads, for WINE_PARALLEL_READS_LOG */
++static struct
++{
++    LONG parallel, parallel_kb, other_overlapped, synchronous, readfileex, peak, under_64k, to_1m, over_1m;
++    LONGLONG read_us, read_max_us;
++} par_stats;
++static HANDLE par_log = INVALID_HANDLE_VALUE;
++static ULONGLONG par_log_next;
++
++static void par_set_add( OVERLAPPED *ov )
++{
++    ULONG_PTR i = ((ULONG_PTR)ov >> 4) & (PAR_SET_SIZE - 1);
++    for (;;)
++    {
++        void *v = par_set[i];
++        if ((!v || v == (void *)1) && InterlockedCompareExchangePointer( (void **)&par_set[i], ov, v ) == v) return;
++        i = (i + 1) & (PAR_SET_SIZE - 1);
+     }
++}
++
++static BOOL par_set_has( OVERLAPPED *ov )
++{
++    ULONG_PTR i = ((ULONG_PTR)ov >> 4) & (PAR_SET_SIZE - 1), n;
++    for (n = 0; n < PAR_SET_SIZE; n++, i = (i + 1) & (PAR_SET_SIZE - 1))
++    {
++        OVERLAPPED *v = ReadPointerAcquire( (void **)&par_set[i] );
++        if (v == ov) return TRUE;
++        if (!v) return FALSE;
++    }
++    return FALSE;
++}
++
++static void par_set_remove( OVERLAPPED *ov )
++{
++    /* a tombstone keeps the probe chain whole; adds reuse it, and all are cleared when nothing is in flight */
++    ULONG_PTR i = ((ULONG_PTR)ov >> 4) & (PAR_SET_SIZE - 1), n;
++    for (n = 0; n < PAR_SET_SIZE; n++, i = (i + 1) & (PAR_SET_SIZE - 1))
++        if (par_set[i] == ov) { WritePointerRelease( (void **)&par_set[i], (void *)1 ); return; }
+ }
+ 
++static void par_write_log(void)
++{
++    char line[400];
++    DWORD done, len;
++    ULONGLONG now = GetTickCount64();
++    SYSTEMTIME t;
+ 
++    if (par_log == INVALID_HANDLE_VALUE || now < par_log_next) return;
++    RtlAcquireSRWLockExclusive( &par_lock );
++    if (now < par_log_next) { RtlReleaseSRWLockExclusive( &par_lock ); return; }
++    par_log_next = now + 2000;
++    GetLocalTime( &t );
++    /* whole numbers only: the C library ntdll gives Windows DLLs here has no floating point in its printf */
++    len = snprintf( line, sizeof(line),
++                    "%02u:%02u:%02u in parallel %d reads/s %d MB/s (under 64 KB %d, to 1 MB %d, over %d; %d at once at most; "
++                    "%d us a read on average, %d us at most) | Wine's own path: overlapped %d, synchronous %d, ReadFileEx %d\n",
++                    t.wHour, t.wMinute, t.wSecond, (int)par_stats.parallel / 2, (int)par_stats.parallel_kb / 2048,
++                    (int)par_stats.under_64k, (int)par_stats.to_1m, (int)par_stats.over_1m, (int)par_stats.peak,
++                    par_stats.parallel ? (int)(par_stats.read_us / par_stats.parallel) : 0, (int)par_stats.read_max_us,
++                    (int)par_stats.other_overlapped, (int)par_stats.synchronous, (int)par_stats.readfileex );
++    memset( &par_stats, 0, sizeof(par_stats) );
++    RtlReleaseSRWLockExclusive( &par_lock );
++    WriteFile( par_log, line, len, &done, NULL );
++}
++
++static DWORD CALLBACK par_worker( void *arg )
++{
++    for (;;)
++    {
++        struct par_job *job;
++        LARGE_INTEGER start, end, freq;
++        NTSTATUS status;
++        LONGLONG us;
++
++        RtlAcquireSRWLockExclusive( &par_lock );
++        while (!par_head)
++        {
++            par_idle++;
++            SleepConditionVariableSRW( &par_cond, &par_lock, INFINITE, 0 );
++            par_idle--;
++        }
++        job = par_head;
++        if (!(par_head = job->next)) par_tail = NULL;
++        RtlReleaseSRWLockExclusive( &par_lock );
++
++        NtQueryPerformanceCounter( &start, &freq );
++        status = NtReadFile( job->file, job->event, NULL, job->cvalue, (IO_STATUS_BLOCK *)job->overlapped,
++                             job->buffer, job->count, &job->offset, NULL );
++        if (status != STATUS_PENDING && status != STATUS_SUCCESS && status != STATUS_END_OF_FILE)
++        {
++            /* refused before reading (Wine set nothing): the game is told, as it would have been */
++            job->overlapped->InternalHigh = 0;
++            WritePointerRelease( (void **)&job->overlapped->Internal, (void *)(ULONG_PTR)(ULONG)status );
++            if (job->event) SetEvent( job->event );
++        }
++        NtQueryPerformanceCounter( &end, NULL );
++        us = (end.QuadPart - start.QuadPart) * 1000000 / freq.QuadPart;
++        par_set_remove( job->overlapped );
++        RtlWakeAddressAll( &job->overlapped->Internal );
++        NtClose( job->file );
++
++        RtlAcquireSRWLockExclusive( &par_lock );
++        par_stats.read_us += us;
++        if (us > par_stats.read_max_us) par_stats.read_max_us = us;
++        if (!--par_queued) memset( par_set, 0, sizeof(par_set) );   /* nothing in flight: tombstones go */
++        RtlReleaseSRWLockExclusive( &par_lock );
++        HeapFree( GetProcessHeap(), 0, job );
++        par_write_log();
++    }
++    return 0;
++}
++
++static BOOL par_enabled(void)
++{
++    WCHAR value[MAX_PATH];
++    LONG state = ReadAcquire( &par_state );
++
++    if (state >= 0) return state;
++    state = 0;
++    if (GetEnvironmentVariableW( L"WINE_PARALLEL_READS", value, ARRAY_SIZE(value) ) && (par_max = wcstol( value, NULL, 10 )) > 0)
++    {
++        if (par_max > 64) par_max = 64;
++        state = 1;
++        if (GetEnvironmentVariableW( L"WINE_PARALLEL_READS_LOG", value + 2, ARRAY_SIZE(value) - 2 ) && value[2] == '/')
++        {
++            WCHAR *p;
++            value[0] = 'Z'; value[1] = ':';
++            for (p = value; *p; p++) if (*p == '/') *p = '\\';
++            par_log = CreateFileW( value, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_ALWAYS, 0, NULL );
++            if (par_log != INVALID_HANDLE_VALUE)
++            {
++                static const char head[] = "== what the game reads, every 2 s (WINE_PARALLEL_READS)\n";
++                DWORD done;
++                par_log_next = GetTickCount64() + 2000;
++                WriteFile( par_log, head, sizeof(head) - 1, &done, NULL );
++            }
++        }
++    }
++    InterlockedCompareExchange( &par_state, state, -1 );
++    return ReadAcquire( &par_state );
++}
++
++/* an overlapped read of a disk file opened for asynchronous I/O: handed to the pool; FALSE: Wine's own path */
++static BOOL par_submit( HANDLE file, HANDLE event, void *cvalue, OVERLAPPED *overlapped, void *buffer, DWORD count,
++                        const LARGE_INTEGER *offset )
++{
++    FILE_MODE_INFORMATION mode;
++    FILE_FS_DEVICE_INFORMATION device;
++    IO_STATUS_BLOCK io;
++    struct par_job *job;
++    HANDLE dup;
++    BOOL start_thread = FALSE;
++    LONG queued;
++
++    if (offset->QuadPart < 0 || !count || ReadAcquire( &par_queued ) >= PAR_SET_SIZE / 2) return FALSE;
++    if (NtQueryInformationFile( file, &io, &mode, sizeof(mode), FileModeInformation )) return FALSE;
++    if (mode.Mode & (FILE_SYNCHRONOUS_IO_ALERT | FILE_SYNCHRONOUS_IO_NONALERT)) return FALSE;
++    if (NtQueryVolumeInformationFile( file, &io, &device, sizeof(device), FileFsDeviceInformation )) return FALSE;
++    /* a file on a disk (Wine says FILE_DEVICE_DISK_FILE_SYSTEM for a regular file) */
++    if (device.DeviceType != FILE_DEVICE_DISK && device.DeviceType != FILE_DEVICE_DISK_FILE_SYSTEM) return FALSE;
++    if (!(job = HeapAlloc( GetProcessHeap(), 0, sizeof(*job) ))) return FALSE;
++    /* a handle of the pool's own: the game may close its handle, and the value be reused, before the read is done */
++    if (NtDuplicateObject( GetCurrentProcess(), file, GetCurrentProcess(), &dup, 0, 0, DUPLICATE_SAME_ACCESS ))
++    {
++        HeapFree( GetProcessHeap(), 0, job );
++        return FALSE;
++    }
++    job->next = NULL;
++    job->file = dup;
++    job->event = event;
++    job->cvalue = cvalue;
++    job->overlapped = overlapped;
++    job->buffer = buffer;
++    job->count = count;
++    job->offset = *offset;
++
++    overlapped->InternalHigh = 0;
++    WritePointerRelease( (void **)&overlapped->Internal, (void *)(ULONG_PTR)STATUS_PENDING );
++    if (event) ResetEvent( event );   /* as Windows does when the read starts */
++
++    RtlAcquireSRWLockExclusive( &par_lock );
++    par_set_add( overlapped );   /* under the lock: the set is cleared only when nothing is in flight */
++    if (par_tail) par_tail->next = job; else par_head = job;
++    par_tail = job;
++    queued = ++par_queued;
++    if (queued > par_stats.peak) par_stats.peak = queued;
++    par_stats.parallel++;
++    par_stats.parallel_kb += count >> 10;
++    if (count < 65536) par_stats.under_64k++; else if (count <= 1 << 20) par_stats.to_1m++; else par_stats.over_1m++;
++    if (!par_idle && par_threads < par_max) { par_threads++; start_thread = TRUE; }
++    RtlReleaseSRWLockExclusive( &par_lock );
++    RtlWakeConditionVariable( &par_cond );
++
++    if (start_thread)
++    {
++        HANDLE thread;
++        if (!NtCreateThreadEx( &thread, THREAD_ALL_ACCESS, NULL, GetCurrentProcess(), (PRTL_THREAD_START_ROUTINE)par_worker,
++                               NULL, THREAD_CREATE_FLAGS_SKIP_THREAD_ATTACH | THREAD_CREATE_FLAGS_HIDE_FROM_DEBUGGER, 0, 0, 0, NULL ))
++            NtClose( thread );
++        else InterlockedDecrement( &par_threads );
++    }
++    return TRUE;
++}
++
++/* GetOverlappedResultEx without an event, on a read the pool has: waits for the OVERLAPPED; FALSE: timed out */
++static BOOL par_wait( OVERLAPPED *overlapped, DWORD timeout )
++{
++    ULONG_PTR pending = STATUS_PENDING;
++    LARGE_INTEGER end_time, now, rel;
++
++    if (!par_set_has( overlapped )) return TRUE;
++    if (timeout != INFINITE) { NtQuerySystemTime( &end_time ); end_time.QuadPart += (LONGLONG)timeout * 10000; }
++    while ((ULONG_PTR)ReadPointerAcquire( (void **)&overlapped->Internal ) == STATUS_PENDING)
++    {
++        if (timeout == INFINITE) RtlWaitOnAddress( &overlapped->Internal, &pending, sizeof(pending), NULL );
++        else
++        {
++            NtQuerySystemTime( &now );
++            if (now.QuadPart >= end_time.QuadPart) return FALSE;
++            rel.QuadPart = now.QuadPart - end_time.QuadPart;
++            RtlWaitOnAddress( &overlapped->Internal, &pending, sizeof(pending), &rel );
++        }
++    }
++    return TRUE;
++}
++
+ /***********************************************************************
+  *	GetOverlappedResult   (kernelbase.@)
+  */
+@@ -3367,6 +3628,8 @@
+             SetLastError( ERROR_IO_INCOMPLETE );
+             return FALSE;
+         }
++        /* a read the parallel pool has, without an event: waited for itself (see par_wait) */
++        if (!overlapped->hEvent && ReadAcquire( &par_state ) > 0) par_wait( overlapped, INFINITE );
+         ret = WaitForSingleObject( overlapped->hEvent ? overlapped->hEvent : file, INFINITE );
+         if (ret == WAIT_FAILED) return FALSE;
+         if (ret)
+@@ -3398,6 +3661,15 @@
+ 
+     TRACE( "(%p %p %p %lu %d)\n", file, overlapped, result, timeout, alertable );
+ 
++    /* a read the parallel pool has, without an event: waited for itself (see par_wait) */
++    if (!overlapped->hEvent && ReadAcquire( &par_state ) > 0
++        && (ULONG_PTR)ReadPointerAcquire( (void **)&overlapped->Internal ) == STATUS_PENDING
++        && !par_wait( overlapped, timeout ))
++    {
++        SetLastError( timeout ? WAIT_TIMEOUT : ERROR_IO_INCOMPLETE );
++        return FALSE;
++    }
++
+     compat_mode = (ULONG_PTR)file & 1;
+     if (compat_mode || !timeout)
+     {
+@@ -3643,8 +3915,21 @@
+         event = overlapped->hEvent;
+         io_status = (PIO_STATUS_BLOCK)overlapped;
+         if (((ULONG_PTR)event & 1) == 0) cvalue = overlapped;
++        if (par_enabled())
++        {
++            if (par_submit( file, event, cvalue, overlapped, buffer, count, &offset ))
++            {
++                SetLastError( ERROR_IO_PENDING );
++                return FALSE;
++            }
++            InterlockedIncrement( &par_stats.other_overlapped );
++        }
+     }
+-    else io_status->Information = 0;
++    else
++    {
++        io_status->Information = 0;
++        if (ReadAcquire( &par_state ) > 0) InterlockedIncrement( &par_stats.synchronous );
++    }
+     io_status->Status = STATUS_PENDING;
+ 
+     status = NtReadFile( file, event, NULL, cvalue, io_status, buffer, count, poffset, NULL);
+@@ -3684,6 +3969,8 @@
+     LARGE_INTEGER offset;
+     NTSTATUS status;
+ 
++    if (ReadAcquire( &par_state ) > 0) InterlockedIncrement( &par_stats.readfileex );
++
+     TRACE( "(file=%p, buffer=%p, bytes=%lu, ovl=%p, ovl_fn=%p)\n",
+            file, buffer, count, overlapped, completion );
+ 
+--- a/dlls/ntdll/unix/file.c
++++ b/dlls/ntdll/unix/file.c
+@@ -5767,13 +5767,15 @@
+     {
+         IO_STATUS_BLOCK32 *io32 = io->Pointer;
+ 
+-        io32->Status = status;
++        /* the count first, then the status (released), as Windows and set_async_iosb() do: a reader that sees the
++         * status done also sees the count (MetalHorizon: reads that finish on another thread) */
+         io32->Information = info;
++        __atomic_store_n( &io32->Status, status, __ATOMIC_RELEASE );
+     }
+     else
+     {
+-        io->Status = status;
+         io->Information = info;
++        __atomic_store_n( &io->Status, status, __ATOMIC_RELEASE );
+     }
+ }
+ 

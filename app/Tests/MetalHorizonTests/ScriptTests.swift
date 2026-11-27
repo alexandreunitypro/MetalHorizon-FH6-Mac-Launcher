@@ -194,7 +194,8 @@ final class ScriptTests: XCTestCase {
         XCTAssertTrue(out.contains("FEX_SMCCHECKS=\"mtrack\""), out)
         XCTAssertTrue(out.contains("dxgi,d3d11,d3d10core,d3d12,d3d12core=n,b"), out)
         XCTAssertTrue(out.contains("customVendorId=8086"), out)
-        XCTAssertTrue(out.contains("WINE_WIRE_PROCESS=\"forzahorizon6.exe\""), out)
+        XCTAssertTrue(out.contains("WINE_PARALLEL_READS=\"16\""), out)
+        XCTAssertFalse(out.contains("WINE_WIRE_PROCESS"), "the wiring is off unless asked: \(out)")
         XCTAssertFalse(out.contains("CX_GRAPHICS_BACKEND"), "no D3DMetal on the native route: \(out)")
         env["MH_MAX_FPS"] = "45"
         (code, out) = try run("metalhorizon-play.sh", env: env)

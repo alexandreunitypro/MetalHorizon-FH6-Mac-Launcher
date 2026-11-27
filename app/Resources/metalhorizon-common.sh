@@ -76,7 +76,8 @@ mh_native_engine_env() {
 #    the GPU and macOS have theirs: the memory, less the
 #    video memory, less a quarter of it for macOS and the other apps (6 GB at least). Past that, macOS manages the
 #    rest as before. The kernel itself refuses to wire past its own limit, and the game still runs then.
-# MH_MEMORY_GUARD=0 turns the wiring off; MH_GPU_MB and MH_WIRE_BUDGET_MB override the sizes.
+# The wiring is off unless MH_MEMORY_WIRE=1 (test2, not tried with the game yet: test1 made the game take 36 GB);
+# MH_MEMORY_GUARD=0 turns the whole guard off; MH_GPU_MB and MH_WIRE_BUDGET_MB override the sizes.
 # mh_memory_plan <memory in MB> prints "<video MB> <shared MB> <wire budget MB>".
 mh_memory_plan() {
     local mem=$1 gpu shared reserve wire
@@ -96,9 +97,9 @@ mh_memory_guard() {
     # never more than the kernel lets one process wire
     limit=$(( $(sysctl -n vm.user_wire_limit 2>/dev/null || echo 0) / 1048576 ))
     [ "$limit" -gt 0 ] && [ "$wire" -gt "$limit" ] && wire=$limit
-    if [ "${MH_MEMORY_GUARD:-1}" = "0" ] || [ "$wire" -le 0 ]; then
+    if [ "${MH_MEMORY_GUARD:-1}" = "0" ] || [ "${MH_MEMORY_WIRE:-0}" != "1" ] || [ "$wire" -le 0 ]; then
         unset WINE_WIRE_BUDGET_MB WINE_WIRE_PROCESS
-        echo "  memory guard: off; video memory $MH_GPU_MB MB of $mem MB"
+        echo "  memory guard: video memory $MH_GPU_MB MB of $mem MB, nothing wired"
     else
         export WINE_WIRE_BUDGET_MB="$wire" WINE_WIRE_PROCESS="forzahorizon6.exe"
         echo "  memory guard: video memory $MH_GPU_MB MB, up to $wire MB of the game's memory kept uncompressed, of $mem MB"
@@ -140,6 +141,14 @@ mh_native_game_env() {
         # and, once a second, what the streaming does on the GPU side (tile mappings, allocations, frames), in the
         # session's vulkan.log beside game.log
         export MH_VK_STATS="$(dirname "${GAME_LOG:-${LOGS:-$HOME/Library/Logs/MetalHorizon}/game.log}")/vulkan.log"
+    fi
+    # Blackwell parallel reads (test, engine patch 0107): Wine reads a disk file in the thread that asks, one read at a
+    # time, however many the game keeps in flight. "Débit limité" came with the game reading 17 to 180 MB/s with the
+    # disk and the cores idle. 16 threads of the engine's own read in parallel (1.4-1.8 -> 5.2-6.6 GB/s measured with 32
+    # in flight); what the game reads goes to the session's reads.log every 2 s. MH_PARALLEL_READS=0 turns it off.
+    if [ "${MH_PARALLEL_READS:-16}" != "0" ]; then
+        export WINE_PARALLEL_READS="${MH_PARALLEL_READS:-16}"
+        export WINE_PARALLEL_READS_LOG="$(dirname "${GAME_LOG:-${LOGS:-$HOME/Library/Logs/MetalHorizon}/game.log}")/reads.log"
     fi
     export DXVK_CONFIG="dxgi.maxVideoMemoryBudget=$MH_GPU_MB;dxgi.maxDeviceMemory=$MH_GPU_MB;dxgi.maxSharedMemory=$MH_SHARED_MB;dxgi.customVendorId=8086;dxgi.customDeviceId=56a1;dxgi.customDeviceDesc=\"Intel(R) Arc(TM) A750 Graphics\""
     # The frame cap: the route's 30 unless the player chose one. Metal holds each frame for its vsync slot when the cap
