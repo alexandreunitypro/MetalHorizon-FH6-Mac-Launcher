@@ -109,6 +109,13 @@ mh_native_game_env() {
     export HB_FEX_PRIVATE_CHURN=20000 HB_DIRECT_CONTINUE=1 HB_FEX_MAPJIT=1 HB_FEX_SMC_RETIRE=1 HB_FEX_SMC_REINSTATE=1
     export HB_FEX_SMC_RETIRE_FAULTS=1 HB_FEX_CALLRET_EPOCH=1 HB_FEX_SMC_CACHE_FILTER=1 HB_FEX_SMC_REPLAY=0
     export FEX_SMCCHECKS=mtrack FEX_DISKCACHE=0
+    # Blackwell NEXT (test): the freezes behind "Débit limité" are one game thread at a full core running its own x86
+    # code under FEX (freeze captures, tools/freeze-report). FEX keeps x86's memory ordering for SIMD loads and stores
+    # and for rep movs/stos as well; without it, SIMD over memory 28 -> 46 GB/s and rep movsb 26 -> 39-45 GB/s, while
+    # plain loads and stores keep it, so a flag written after SIMD data still orders it (no stale data in 12 million
+    # checks, engine/tests/fex-ordering). Turning all ordering off is faster still but gave stale data: not done.
+    # MH_FEX_STRICT=1 keeps FEX's full ordering.
+    if [ "${MH_FEX_STRICT:-0}" != "1" ]; then export FEX_VECTORTSOENABLED=0 FEX_MEMCPYSETTSOENABLED=0; fi
     # The GPU the game sees through DXGI, its video memory sized to this Mac, and the game's memory kept out of the
     # macOS compressor (Blackwell Memory Guard, below).
     mh_memory_guard

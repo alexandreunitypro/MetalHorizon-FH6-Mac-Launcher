@@ -191,6 +191,8 @@ final class ScriptTests: XCTestCase {
         XCTAssertTrue(out.contains("DXVK_FRAME_RATE=\"30\""), out)
         XCTAssertTrue(out.contains("HB_PRESENT_PACE_FPS=\"30\""), out)
         XCTAssertTrue(out.contains("FEX_SMCCHECKS=\"mtrack\""), out)
+        XCTAssertTrue(out.contains("FEX_VECTORTSOENABLED=\"0\""), out)
+        XCTAssertFalse(out.contains("FEX_TSOENABLED"), "plain x86 ordering is kept: \(out)")
         XCTAssertTrue(out.contains("dxgi,d3d11,d3d10core,d3d12,d3d12core=n,b"), out)
         XCTAssertTrue(out.contains("customVendorId=8086"), out)
         XCTAssertTrue(out.contains("WINE_PARALLEL_READS=\"16\""), out)
