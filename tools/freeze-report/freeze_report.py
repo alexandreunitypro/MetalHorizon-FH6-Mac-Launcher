@@ -120,10 +120,11 @@ def report(sample_path, map_path, top=4):
     for t in threads:
         n = sum(t['self'].values()) or 1
         running = n - t['self'].get('waiting (kernel)', 0)
-        ranked.append((running / n, t, n))
+        ranked.append((running, t, n))
+    # busiest by samples running, not by share: a thread seen twice at 100% is not the one that froze the game
     ranked.sort(key=lambda r: -r[0])
-    for share, t, n in ranked[:top]:
-        out.append('thread %s: running %d%% of the samples' % (t['id'], round(share * 100)))
+    for running, t, n in ranked[:top]:
+        out.append('thread %s: running %d of %d samples (%d%%)' % (t['id'], running, n, round(running * 100 / n)))
         out.append('   time spent in (the frame running):  ' + ', '.join(
             '%s %d%%' % (k, round(v * 100 / n)) for k, v in t['self'].most_common(5)))
         out.append('   on the stack at all:                ' + ', '.join(

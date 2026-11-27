@@ -13,3 +13,11 @@
 
 `order.c`: SSE stores or rep movsb of a 64-byte block, then a plain flag; the other thread reads the block with SSE
 loads once it sees the flag. 0 stale blocks of 3,000,000, twice, with each setting. FEX_TSOENABLED=0 is not used.
+
+`smcstall.c` (`runsmc.sh`, EXTRA_UNSET=<variables> to drop some of the route's): one thread rebuilds a ring of 8,192 code
+stubs and calls each, four threads run code with indirect calls. Route switches: 136,000-174,000 rewrites a second,
+others held up 2.2-2.9 ms at worst; without HB_FEX_SMC_INLINE 55,800 a second, 3.3 ms. With Highball's four lock
+switches added (HB_FEX_SMC_SKIP_SAME=1 HB_FEX_SMC_HOT_MAXINST=64 HB_FEX_VM_FASTPATH=1 HB_FEX_SMC_DEFER_CALLRET=1):
+correct, but held up 10.4-11.1 ms at worst, so not used. This test does not reach the path Forza Horizon 6 freezes in:
+its freeze captures (2026-11-27 21:37-21:39) show the stuck thread in FEX's LookupCache::InvalidateCacheRange,
+InvalidateThreadCachedCodeRange and WritePriorityMutex::lock, called from the game's code.
