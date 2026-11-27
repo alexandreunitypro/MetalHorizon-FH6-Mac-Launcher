@@ -180,8 +180,10 @@ final class GameCPURecorder {
 
     private func capture(pid: pid_t, at date: Date, share: Double) {
         guard let directory else { return }
-        let time = ISO8601DateFormatter.string(from: date, timeZone: .current, formatOptions: [.withTime])
-        let name = "freeze-\(time).txt"
+        // freeze-HHMMSS.txt (ISO8601's .withTime alone gave an empty string, and every capture the same name)
+        let stamp = DateFormatter()
+        stamp.dateFormat = "HHmmss"
+        let name = "freeze-\(stamp.string(from: date)).txt"
         file?.write(Data("\(ISO8601DateFormatter.string(from: date, timeZone: .current, formatOptions: [.withTime, .withColonSeparatorInTime])) FREEZE: a thread at \(Int(share.rounded()))% of a core for 2 s; its stacks in \(name)\n".utf8))
         let sample = Process()
         sample.executableURL = URL(fileURLWithPath: "/usr/bin/sample")

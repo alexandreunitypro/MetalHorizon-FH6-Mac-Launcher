@@ -77,7 +77,8 @@ def part(frame, lib, addr, modules, anon_exec):
 def read_sample(path, modules, anon_exec):
     """Per thread: total samples, self samples per part, and inclusive samples per part."""
     threads, cur, stack = [], None, []
-    frame_re = re.compile(r'^([\s+!:|]*)(\d+) (.*?)  \(in (.*?)\)(?:\s+(?:\+ \d+\s+)?\[(0x[0-9a-f]+)(?:,0x[0-9a-f]+)*\])?')
+    # "<count> <frame>  (in <library>)" then anything ("+ 248", "load address 0x... + 0x...") and "[0x<address>]"
+    frame_re = re.compile(r'^([\s+!:|]*)(\d+) (.*?)  \(in (.*?)\)(?:.*?\[(0x[0-9a-f]+)(?:,0x[0-9a-f]+)*\])?\s*$')
     lines = open(path, errors='replace').read().split('\n')
     for i, line in enumerate(lines):
         t = re.match(r'^    (\d+) Thread_(\S+)(.*)', line)
