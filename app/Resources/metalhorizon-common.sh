@@ -66,44 +66,24 @@ mh_native_engine_env() {
     export WINEDLLOVERRIDES="mscoree,mshtml=;winemenubuilder.exe=d${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}"
 }
 
-# Blackwell Memory Guard (test, not published). "Débit limité" on a 48 GB Mac was the game's own data in the macOS
-# compressor (13 GB of it, 35,000 decompressions a second), not a lack of computing power; its GPU memory is wired by
-# Metal and never compressed. So:
-#  - the video memory the game is told it has follows the Mac: 16 GB -> 8 GB, 24 GB -> 16 GB, 48 GB -> 24 GB,
-#    64 GB -> 32 GB, half the memory otherwise;
-#  - the memory the game has touched is wired within a second (the native engine's ntdll, WINE_WIRE_*: memory it
-#    committed and never used stays free), so macOS neither compresses nor pages it out, up to what is left once
-#    the GPU and macOS have theirs: the memory, less the
-#    video memory, less a quarter of it for macOS and the other apps (6 GB at least). Past that, macOS manages the
-#    rest as before. The kernel itself refuses to wire past its own limit, and the game still runs then.
-# The wiring is off unless MH_MEMORY_WIRE=1 (test2, not tried with the game yet: test1 made the game take 36 GB);
-# MH_MEMORY_GUARD=0 turns the whole guard off; MH_GPU_MB and MH_WIRE_BUDGET_MB override the sizes.
-# mh_memory_plan <memory in MB> prints "<video MB> <shared MB> <wire budget MB>".
+# Video memory sized to the Mac (test, not published): the video memory the game is told it has follows the Mac,
+# 16 GB -> 8 GB, 24 GB -> 16 GB, 48 GB -> 24 GB, 64 GB -> 32 GB, half the memory otherwise. MH_GPU_MB overrides it.
+# The game's own memory is left to macOS, compression included: wiring it (engine patch 0106, removed 2026-11-27)
+# did not change "Débit limité", and macOS compressing memory saves RAM for everything else.
+# mh_memory_plan <memory in MB> prints "<video MB> <shared MB>".
 mh_memory_plan() {
-    local mem=$1 gpu shared reserve wire
+    local mem=$1 gpu shared
     if [ "$mem" -ge 22528 ] && [ "$mem" -lt 32768 ]; then gpu=16384    # 24 GB Macs
     else gpu=$(( mem / 2 )); fi
     shared=$(( mem / 4 )); [ "$shared" -gt 8192 ] && shared=8192
-    reserve=$(( mem / 4 )); [ "$reserve" -lt 6144 ] && reserve=6144
-    wire=$(( mem - gpu - reserve )); [ "$wire" -lt 0 ] && wire=0
-    echo "$gpu $shared $wire"
+    echo "$gpu $shared"
 }
 
 mh_memory_guard() {
-    local mem=$(( $(sysctl -n hw.memsize) / 1048576 )) gpu shared wire limit
-    read -r gpu shared wire <<< "$(mh_memory_plan "$mem")"
+    local mem=$(( $(sysctl -n hw.memsize) / 1048576 )) gpu shared
+    read -r gpu shared <<< "$(mh_memory_plan "$mem")"
     MH_GPU_MB="${MH_GPU_MB:-$gpu}" MH_SHARED_MB="$shared"
-    wire="${MH_WIRE_BUDGET_MB:-$wire}"
-    # never more than the kernel lets one process wire
-    limit=$(( $(sysctl -n vm.user_wire_limit 2>/dev/null || echo 0) / 1048576 ))
-    [ "$limit" -gt 0 ] && [ "$wire" -gt "$limit" ] && wire=$limit
-    if [ "${MH_MEMORY_GUARD:-1}" = "0" ] || [ "${MH_MEMORY_WIRE:-0}" != "1" ] || [ "$wire" -le 0 ]; then
-        unset WINE_WIRE_BUDGET_MB WINE_WIRE_PROCESS
-        echo "  memory guard: video memory $MH_GPU_MB MB of $mem MB, nothing wired"
-    else
-        export WINE_WIRE_BUDGET_MB="$wire" WINE_WIRE_PROCESS="forzahorizon6.exe"
-        echo "  memory guard: video memory $MH_GPU_MB MB, up to $wire MB of the game's memory kept uncompressed, of $mem MB"
-    fi
+    echo "  video memory: $MH_GPU_MB MB of $mem MB"
 }
 
 # The game on the native engine: Highball's Forza Horizon 6 route (highball-db recipes/games/forza-horizon-6.json,

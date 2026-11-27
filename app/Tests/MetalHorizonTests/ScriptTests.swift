@@ -183,8 +183,7 @@ final class ScriptTests: XCTestCase {
         try touch("game/.xodus-streaming.msixvc")
         var env = ["MH_ROUTE": "native", "MH_NATIVE": root.appendingPathComponent("native").path,
                    "MH_GAME": root.appendingPathComponent("game").path, "MH_XODUS_CLI": "/usr/bin/true",
-                   "MH_XODUS_SERVICE": "/usr/bin/true", "MH_LOGS": root.appendingPathComponent("logs").path, "MH_DRY_RUN": "1",
-                   "MH_WIRE_BUDGET_MB": "4096"]
+                   "MH_XODUS_SERVICE": "/usr/bin/true", "MH_LOGS": root.appendingPathComponent("logs").path, "MH_DRY_RUN": "1"]
         var (code, out) = try run("metalhorizon-play.sh", env: env)
         XCTAssertEqual(code, 0, out)
         XCTAssertTrue(out.contains("WINEPREFIX=\"\(root.appendingPathComponent("game").path)/.metalhorizon-native\""), out)
@@ -196,7 +195,7 @@ final class ScriptTests: XCTestCase {
         XCTAssertTrue(out.contains("customVendorId=8086"), out)
         XCTAssertTrue(out.contains("WINE_PARALLEL_READS=\"16\""), out)
         XCTAssertFalse(out.contains("HB_KK_QUEUES"), "the GPU queues are research, off unless asked: \(out)")
-        XCTAssertFalse(out.contains("WINE_WIRE_PROCESS"), "the wiring is off unless asked: \(out)")
+        XCTAssertFalse(out.contains("WINE_WIRE"), "the game's memory is left to macOS: \(out)")
         XCTAssertFalse(out.contains("CX_GRAPHICS_BACKEND"), "no D3DMetal on the native route: \(out)")
         env["MH_MAX_FPS"] = "45"
         (code, out) = try run("metalhorizon-play.sh", env: env)
@@ -210,8 +209,7 @@ final class ScriptTests: XCTestCase {
         XCTAssertTrue(Diagnostics.scan(text: out, source: "t").contains { $0.id == "native-loader" }, out)
     }
 
-    /// Blackwell Memory Guard: the video memory follows the Mac (16 -> 8, 24 -> 16, 48 -> 24, 64 -> 32 GB), and what
-    /// may be wired is what the GPU and macOS leave.
+    /// The video memory follows the Mac (16 -> 8, 24 -> 16, 48 -> 24, 64 -> 32 GB).
     func testMemoryPlanFollowsTheMac() throws {
         let common = resources.appendingPathComponent("metalhorizon-common.sh").path
         let script = ". '\(common)'; for g in 16 24 48 64; do mh_memory_plan $((g * 1024)); done"
@@ -224,7 +222,7 @@ final class ScriptTests: XCTestCase {
         try task.run()
         let out = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         task.waitUntilExit()
-        XCTAssertEqual(out.split(separator: "\n"), ["8192 4096 2048", "16384 6144 2048", "24576 8192 12288", "32768 8192 16384"], out)
+        XCTAssertEqual(out.split(separator: "\n"), ["8192 4096", "16384 6144", "24576 8192", "32768 8192"], out)
     }
 
     /// A licence request nobody answers ends the run with the line the diagnosis knows, and stops the xodus process.
