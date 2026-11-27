@@ -142,10 +142,12 @@ mh_native_game_env() {
         # session's vulkan.log beside game.log
         export MH_VK_STATS="$(dirname "${GAME_LOG:-${LOGS:-$HOME/Library/Logs/MetalHorizon}/game.log}")/vulkan.log"
     fi
-    # Blackwell GPU queues (test, engine/patches-kosmickrisp/0001): KosmicKrisp offered one queue, so the game's copy
-    # queue (its streamed textures) waited behind whole frames of rendering. 4 queues, each a Metal command queue of
-    # its own: a 4 MB upload next to busy rendering 361-570 ms -> 0.3-1.8 ms. MH_KK_QUEUES=1 gives the single queue back.
-    export HB_KK_QUEUES="${MH_KK_QUEUES:-4}"
+    # Blackwell GPU queues (research, engine/patches-kosmickrisp/0001): off. Separate queues and families let an upload
+    # pass memory copies (361-570 ms -> 0.3 ms) but not shader work: behind a busy compute shader it still waited for
+    # all of it (609-620 ms), as on one queue (engine/tests/gpu-queues). MH_KK_QUEUES=<n> and MH_KK_QUEUE_FAMILIES=1
+    # turn it on for tests.
+    [ -n "${MH_KK_QUEUES:-}" ] && export HB_KK_QUEUES="$MH_KK_QUEUES"
+    [ "${MH_KK_QUEUE_FAMILIES:-0}" = "1" ] && export HB_KK_QUEUE_FAMILIES=1
     # Blackwell parallel reads (test, engine patch 0107): Wine reads a disk file in the thread that asks, one read at a
     # time, however many the game keeps in flight. "Débit limité" came with the game reading 17 to 180 MB/s with the
     # disk and the cores idle. 16 threads of the engine's own read in parallel (1.4-1.8 -> 5.2-6.6 GB/s measured with 32
