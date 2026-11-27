@@ -1,0 +1,573 @@
+FEX: host futex for WritePriorityMutex (HB_FEX_HOST_FUTEX), batched thread invalidation (HB_FEX_BATCH_INVALIDATION),
+shared-only rewritten code (HB_FEX_SHARED_ONLY_REWRITTEN), invalidation trace (HB_FEX_INV_TRACE). MetalHorizon, research, 2026-11-27.
+On FEX-2610 + Highball 0001-0034. Measured: see engine/tests/fex-smc/README.md. SHARED_ONLY_REWRITTEN and BATCH_INVALIDATION hurt: keep off.
+
+diff --git a/FEXCore/Source/Interface/Context/Context.h b/FEXCore/Source/Interface/Context/Context.h
+index a841302..c3d6c08 100644
+--- a/FEXCore/Source/Interface/Context/Context.h
++++ b/FEXCore/Source/Interface/Context/Context.h
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: MIT
+ #pragma once
++#include "Interface/Core/HbRewrittenPages.h"
+ #include <FEXCore/Utils/SHMStats.h>
+ #include <array>
+ 
+@@ -234,6 +235,9 @@ public:
+   bool SMCMarkPageCode(uint64_t Page, uint64_t Start, uint64_t Length, uint8_t* Mask) override;
+   void RetireCodeBuffersCodeRange(uint64_t Start, uint64_t Length) override;
+   void InvalidateThreadCachedCodeRange(FEXCore::Core::InternalThreadState* Thread, uint64_t Start, uint64_t Length) override;
++  void InvalidateThreadsCachedCodeRange(FEXCore::Core::InternalThreadState* const* Threads, size_t Count, uint64_t Start,
++                                        uint64_t Length) override;
++  void HbResetCallRetAfterInvalidation(FEXCore::Core::InternalThreadState* Thread);
+   void SetCallRetResetSink(CallRetResetSink* Sink) override {
+     HbCallRetSink = Sink;
+   }
+@@ -247,6 +251,8 @@ public:
+   };
+   std::array<HbHotPage, 8192> HbHotPages {};
+   int HbMarkSMCPage(uint64_t Page) override {
++    // MetalHorizon: remembered for good as code the program rewrites (HB_FEX_SHARED_ONLY_REWRITTEN)
++    FEXCore::HbNoteRewrittenPage(Page >> 12);
+     auto& E = HbHotPages[(Page >> 12) % HbHotPages.size()];
+     const uint64_t Now = FEXCore::SHMStats::GetCycleCounter();
+     int Result = 0;
+diff --git a/FEXCore/Source/Interface/Core/Core.cpp b/FEXCore/Source/Interface/Core/Core.cpp
+index 9f04f23..5023dc8 100644
+--- a/FEXCore/Source/Interface/Core/Core.cpp
++++ b/FEXCore/Source/Interface/Core/Core.cpp
+@@ -1791,6 +1791,64 @@ uintptr_t ContextImpl::ReinstateRetired(FEXCore::Core::InternalThreadState* Thre
+   return 0;
+ }
+ 
++// The call-return stack of a thread whose lookup cache just lost blocks (as InvalidateThreadCachedCodeRange always did)
++void ContextImpl::HbResetCallRetAfterInvalidation(FEXCore::Core::InternalThreadState* Thread) {
++  FEXCORE_PROFILE_SCOPED("InvalidateCallRet");
++
++  if (CallRetEpochEnabled()) {
++    ResetThreadCallRetStack(Thread);
++    return;
++  }
++
++  if (HbCallRetSink && HbCallRetSink->Count < std::size(HbCallRetSink->Threads)) {
++    HbCallRetSink->Threads[HbCallRetSink->Count++] = Thread;
++    return;
++  }
++  // This may cause access violations in the thread on Windows as zeroing is not atomic, this is handled by the frontend
++  Allocator::VirtualDontNeed(Thread->CallRetStackBase, FEXCore::Core::InternalThreadState::CALLRET_STACK_SIZE);
++}
++
++void ContextImpl::InvalidateThreadsCachedCodeRange(FEXCore::Core::InternalThreadState* const* Threads, size_t Count,
++                                                   uint64_t Start, uint64_t Length) {
++  LOGMAN_THROW_A_FMT(CodeInvalidationMutex.try_lock() == false, "CodeInvalidationMutex needs to be unique_locked here");
++  // On the stack: no allocation in the write-fault path. A process with more threads goes through them in batches.
++  constexpr size_t Batch = 512;
++  for (size_t Base = 0; Base < Count; Base += Batch) {
++    const size_t N = std::min(Batch, Count - Base);
++    FEXCore::Core::InternalThreadState* Candidates[Batch];
++    size_t Found = 0;
++    for (size_t i = 0; i < N; i++) {
++      auto* Thread = Threads[Base + i];
++      // Ensures now-modified mappings aren't cached as being in their previous non-executable state.
++      Thread->FrontendDecoder->ResetExecutableRangeCache();
++      if (Thread->LookupCache->MayHaveCachedRange(Start, Length)) {
++        Candidates[Found++] = Thread;
++      }
++    }
++    // Grouped by shared map, each map's write lock once
++    std::sort(Candidates, Candidates + Found, [](auto* A, auto* B) {
++      return reinterpret_cast<uintptr_t>(A->LookupCache->SharedMap()) < reinterpret_cast<uintptr_t>(B->LookupCache->SharedMap());
++    });
++    bool Lost[Batch];
++    for (size_t i = 0; i < Found;) {
++      size_t j = i;
++      {
++        auto lk = Candidates[i]->LookupCache->AcquireWriteLock();
++        const auto* Map = Candidates[i]->LookupCache->SharedMap();
++        for (; j < Found && Candidates[j]->LookupCache->SharedMap() == Map; j++) {
++          Lost[j] = Candidates[j]->LookupCache->InvalidateCacheRangeLocked(Start, Length, lk);
++        }
++      }
++      for (size_t k = i; k < j; k++) {
++        if (Lost[k]) {
++          HbResetCallRetAfterInvalidation(Candidates[k]);
++        }
++      }
++      i = j;
++    }
++  }
++}
++
+ void ContextImpl::InvalidateThreadCachedCodeRange(FEXCore::Core::InternalThreadState* Thread, uint64_t Start, uint64_t Length) {
+   LOGMAN_THROW_A_FMT(CodeInvalidationMutex.try_lock() == false, "CodeInvalidationMutex needs to be unique_locked here");
+ 
+@@ -1799,19 +1857,7 @@ void ContextImpl::InvalidateThreadCachedCodeRange(FEXCore::Core::InternalThreadS
+   Thread->FrontendDecoder->ResetExecutableRangeCache();
+ 
+   if (Thread->LookupCache->InvalidateCacheRange(Start, Length)) {
+-    FEXCORE_PROFILE_SCOPED("InvalidateCallRet");
+-
+-    if (CallRetEpochEnabled()) {
+-      ResetThreadCallRetStack(Thread);
+-      return;
+-    }
+-
+-    if (HbCallRetSink && HbCallRetSink->Count < std::size(HbCallRetSink->Threads)) {
+-      HbCallRetSink->Threads[HbCallRetSink->Count++] = Thread;
+-      return;
+-    }
+-    // This may cause access violations in the thread on Windows as zeroing is not atomic, this is handled by the frontend
+-    Allocator::VirtualDontNeed(Thread->CallRetStackBase, FEXCore::Core::InternalThreadState::CALLRET_STACK_SIZE);
++    HbResetCallRetAfterInvalidation(Thread);
+   }
+ }
+ 
+diff --git a/FEXCore/Source/Interface/Core/LookupCache.h b/FEXCore/Source/Interface/Core/LookupCache.h
+index 71ca8e4..7d98387 100644
+--- a/FEXCore/Source/Interface/Core/LookupCache.h
++++ b/FEXCore/Source/Interface/Core/LookupCache.h
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: MIT
+ #pragma once
++#include "Interface/Core/HbRewrittenPages.h"
+ #include <algorithm>
+ #include "Interface/Context/Context.h"
+ #include <FEXCore/Utils/LogManager.h>
+@@ -570,8 +571,9 @@ public:
+     }
+   }
+ 
+-  // Invalidates all L1/L2 entries for all guest block that intersect the given range
+-  bool InvalidateCacheRange(uint64_t Start, uint64_t Length) {
++  // MetalHorizon (2026-11-27): whether this thread may have code of the range cached (false only when the page filter
++  // says so), without taking any lock
++  bool MayHaveCachedRange(uint64_t Start, uint64_t Length) const {
+     const uint64_t FirstPage = Start >> 12;
+     const uint64_t LastPage = (Start + Length - 1) >> 12;
+     if (CachePageFilterEnabled() && Length && LastPage >= FirstPage && LastPage - FirstPage < 8) {
+@@ -580,12 +582,28 @@ public:
+         const uint64_t Bit = CachePageFilterBit(Page);
+         PossiblyCached |= (CachedPageFilter[Bit >> 6].load(std::memory_order_relaxed) & (1ULL << (Bit & 63))) != 0;
+       }
+-      if (!PossiblyCached) {
+-        return false;
+-      }
++      return PossiblyCached;
++    }
++    return true;
++  }
++
++  // The map this thread's caches front (shared by the threads of one code buffer)
++  GuestToHostMap* SharedMap() const {
++    return Shared;
++  }
++
++  // Invalidates all L1/L2 entries for all guest block that intersect the given range
++  bool InvalidateCacheRange(uint64_t Start, uint64_t Length) {
++    if (!MayHaveCachedRange(Start, Length)) {
++      return false;
+     }
+     auto lk = Shared->AcquireWriteLock();
++    return InvalidateCacheRangeLocked(Start, Length, lk);
++  }
+ 
++  // MetalHorizon (2026-11-27): InvalidateCacheRange with the shared map's write lock held by the caller, so that one
++  // acquisition serves every thread of the map
++  bool InvalidateCacheRangeLocked(uint64_t Start, uint64_t Length, const LookupCacheWriteLockToken& lk) {
+     auto lower = CachedCodePages.lower_bound(Start >> 12);
+     auto upper = CachedCodePages.upper_bound((Start + Length - 1) >> 12);
+ 
+@@ -640,6 +658,14 @@ private:
+   }
+ 
+   void CacheBlockMapping(uint64_t Address, const GuestToHostMap::BlockEntry& Entry, bool L1Only, const LookupCacheBaseLockToken& lk) {
++    // MetalHorizon: a block on rewritten code stays in the shared map only (see HbRewrittenPageBits)
++    if (HbSharedOnlyRewritten()) {
++      for (const auto& CodePage : Entry.CodePages) {
++        if (HbIsRewrittenPage(CodePage >> 12)) {
++          return;
++        }
++      }
++    }
+     for (const auto& CodePage : Entry.CodePages) {
+       if (CachePageFilterEnabled()) {
+         const uint64_t Bit = CachePageFilterBit(CodePage >> 12);
+diff --git a/FEXCore/Source/Utils/SpinWaitLock.cpp b/FEXCore/Source/Utils/SpinWaitLock.cpp
+index 729e512..dec27c8 100644
+--- a/FEXCore/Source/Utils/SpinWaitLock.cpp
++++ b/FEXCore/Source/Utils/SpinWaitLock.cpp
+@@ -31,6 +31,10 @@ uint64_t CyclesPerNanosecond = CalculateCyclesPerNanosecond();
+ #include <cstdlib>
+ namespace FEXCore::Utils::WritePriorityMutex {
+ uint64_t HbSpinCycles = 0;
++#ifdef _WIN32
++void (*HbFutexWait)(uint32_t* Addr, uint32_t Expected) = nullptr;
++void (*HbFutexWake)(uint32_t* Addr, bool All) = nullptr;
++#endif
+ uint64_t HbComputeSpinCycles() {
+   const char* Env = getenv("HB_FEX_WFE_US");
+   uint64_t Us = Env && Env[0] ? strtoull(Env, nullptr, 10) : 10;
+diff --git a/FEXCore/include/FEXCore/Core/Context.h b/FEXCore/include/FEXCore/Core/Context.h
+index c9757e1..4f032d8 100644
+--- a/FEXCore/include/FEXCore/Core/Context.h
++++ b/FEXCore/include/FEXCore/Core/Context.h
+@@ -172,6 +172,12 @@ public:
+   FEX_DEFAULT_VISIBILITY virtual void RetireCodeBuffersCodeRange(uint64_t Start, uint64_t Length) = 0;
+   FEX_DEFAULT_VISIBILITY virtual void
+   InvalidateThreadCachedCodeRange(FEXCore::Core::InternalThreadState* Thread, uint64_t Start, uint64_t Length) = 0;
++  // MetalHorizon (2026-11-27): InvalidateThreadCachedCodeRange for Count threads at once. The threads that may have the
++  // range cached are grouped by their shared lookup map and each map's write lock is taken once instead of once a
++  // thread: with a game's 170 threads, every invalidated page waited 170 times for the map's readers to drain.
++  // CodeInvalidationMutex must be held exclusively.
++  FEX_DEFAULT_VISIBILITY virtual void InvalidateThreadsCachedCodeRange(FEXCore::Core::InternalThreadState* const* Threads,
++                                                                       size_t Count, uint64_t Start, uint64_t Length) = 0;
+   // Highball (2026-10-19): with a sink set (CodeInvalidationMutex held exclusively), InvalidateThreadCachedCodeRange
+   // records the threads whose call-return stack needs clearing instead of clearing it, for the caller to clear
+   // with ResetThreadCallRetStack once the mutex is dropped. Past the sink's room it clears them itself.
+diff --git a/FEXCore/include/FEXCore/Utils/WritePriorityMutex.h b/FEXCore/include/FEXCore/Utils/WritePriorityMutex.h
+index bfeae90..6874928 100644
+--- a/FEXCore/include/FEXCore/Utils/WritePriorityMutex.h
++++ b/FEXCore/include/FEXCore/Utils/WritePriorityMutex.h
+@@ -24,6 +24,13 @@ namespace FEXCore::Utils::WritePriorityMutex {
+ #ifdef ARCHITECTURE_arm64
+ // Highball (2026-10-19): how long a waiter spins on WFE before it sleeps: HB_FEX_WFE_US microseconds (default 10)
+ FEX_DEFAULT_VISIBILITY extern uint64_t HbSpinCycles;
++#ifdef _WIN32
++// MetalHorizon (2026-11-27): host futex calls (set once at start-up, before any other thread, when the unix library
++// has them). Wine's WakeByAddressAll alerts each sleeping thread with a call of its own: with a game's 170 threads
++// asleep on a lookup lock, every write unlock cost 170 host calls and woke threads that only went back to sleep.
++FEX_DEFAULT_VISIBILITY extern void (*HbFutexWait)(uint32_t* Addr, uint32_t Expected);
++FEX_DEFAULT_VISIBILITY extern void (*HbFutexWake)(uint32_t* Addr, bool All);
++#endif
+ FEX_DEFAULT_VISIBILITY uint64_t HbComputeSpinCycles();
+ static inline uint64_t SpinDurationCycles() {
+   uint64_t Cycles = __atomic_load_n(&HbSpinCycles, __ATOMIC_RELAXED);
+@@ -152,6 +159,10 @@ public:
+     uint32_t Desired {};
+ 
+     while (true) {
++#if defined(_WIN32) && defined(ARCHITECTURE_arm64)
++      // MetalHorizon: read before READ_WAITER_BIT is set; a write unlock after that bumps it, so the wait returns at once
++      const uint32_t Seq = std::atomic_ref<uint32_t>(ReaderSeq).load(std::memory_order_acquire);
++#endif
+       bool Sleep = false;
+       do {
+         if ((Expected & WRITE_OWNED_BIT) == 0 && (Expected & WRITE_WAITER_COUNT_MASK) == 0) {
+@@ -179,7 +190,15 @@ public:
+       // - Linux waits for full 32-bit futex.
+       // - Win32 waits for upper 16-bits to not match (Either zero writer owned, writer-wait is draining, and `READ_WAITER_BIT` changed).
+       // Can get some spurious wake-ups which will `or` the `READ_WAITER_BIT` again, which does nothing.
++#if defined(_WIN32) && defined(ARCHITECTURE_arm64)
++      if (HbFutexWait) {
++        HbFutexWait(&ReaderSeq, Seq);
++      } else {
++        FutexWaitForReadAvailable(Desired);
++      }
++#else
+       FutexWaitForReadAvailable(Desired);
++#endif
+ 
+       Expected = AtomicFutex.load(std::memory_order_relaxed);
+     }
+@@ -309,6 +328,12 @@ private:
+ #else
+   // Writers wait for the full 32-bit futex.
+   void FutexWaitForWriteAvailable(uint32_t Expected) {
++#ifdef ARCHITECTURE_arm64
++    if (HbFutexWait) {
++      HbFutexWait(&Futex, Expected);
++      return;
++    }
++#endif
+     WaitOnAddress(&Futex, &Expected, sizeof(Futex), INFINITE);
+   }
+ 
+@@ -320,10 +345,24 @@ private:
+   }
+ 
+   void FutexWakeWriter() {
++#ifdef ARCHITECTURE_arm64
++    if (HbFutexWake) {
++      HbFutexWake(&Futex, false);
++      return;
++    }
++#endif
+     WakeByAddressSingle(&Futex);
+   }
+ 
+   void FutexWakeReaders() {
++#ifdef ARCHITECTURE_arm64
++    if (HbFutexWake) {
++      // every sleeping reader waits on ReaderSeq: one host call wakes them all
++      std::atomic_ref<uint32_t>(ReaderSeq).fetch_add(1, std::memory_order_acq_rel);
++      HbFutexWake(&ReaderSeq, true);
++      return;
++    }
++#endif
+     auto ReadWaiterAddress = reinterpret_cast<uint8_t*>(&Futex) + 2;
+     WakeByAddressAll(ReadWaiterAddress);
+   }
+@@ -421,5 +460,9 @@ private:
+   // Bits[29:16]: Write-waiter count.
+   //  Bits[15:0]: Read-owner count.
+   uint32_t Futex {};
++#ifdef _WIN32
++  // MetalHorizon: what sleeping readers wait on with the host futex (bumped by the write unlock that wakes them)
++  uint32_t ReaderSeq {};
++#endif
+ };
+ } // namespace FEXCore::Utils::WritePriorityMutex
+diff --git a/Source/Windows/ARM64EC/Module.cpp b/Source/Windows/ARM64EC/Module.cpp
+index 168669f..b6fe8db 100644
+--- a/Source/Windows/ARM64EC/Module.cpp
++++ b/Source/Windows/ARM64EC/Module.cpp
+@@ -7,6 +7,7 @@ $end_info$
+ */
+ 
+ #include <FEXCore/fextl/fmt.h>
++#include <FEXCore/Utils/WritePriorityMutex.h>
+ #include <FEXCore/Core/X86Enums.h>
+ #include <FEXCore/Core/SignalDelegator.h>
+ #include <FEXCore/Core/Context.h>
+@@ -932,6 +933,16 @@ NTSTATUS ProcessInit() {
+ 
+   FEX::Windows::Allocator::SetupHooks(NtDll);
+   FEX::Windows::UnixLib::Init(NtDll);
++  // MetalHorizon HB_FEX_HOST_FUTEX=1 (with the engine's matching unix library): FEX's locks sleep and wake through
++  // the host futex. Set here, before any other thread exists, so no thread sleeps one way and is woken the other.
++  if (const char* HostFutex = getenv("HB_FEX_HOST_FUTEX"); HostFutex && HostFutex[0] == '1' && FEX::Windows::UnixLib::Available()) {
++    FEXCore::Utils::WritePriorityMutex::HbFutexWait = [](uint32_t* Addr, uint32_t Expected) {
++      FEX::Windows::UnixLib::FutexWait(Addr, Expected);
++    };
++    FEXCore::Utils::WritePriorityMutex::HbFutexWake = [](uint32_t* Addr, bool All) {
++      FEX::Windows::UnixLib::FutexWake(Addr, All);
++    };
++  }
+   // Highball HB_FEX_HOST_ZERO=1: FEX's own memory cleared by the unix library (see FEXCore::Allocator::HbZeroPagesHook)
+   if (const char* HostZero = getenv("HB_FEX_HOST_ZERO"); HostZero && HostZero[0] == '1' && FEX::Windows::UnixLib::Available()) {
+     FEXCore::Allocator::HbZeroPagesHook = [](void* Ptr, size_t Size, uint32_t WinProt) -> bool {
+diff --git a/Source/Windows/Common/FEXUnixLib.cpp b/Source/Windows/Common/FEXUnixLib.cpp
+index 24ba92d..2963c9b 100644
+--- a/Source/Windows/Common/FEXUnixLib.cpp
++++ b/Source/Windows/Common/FEXUnixLib.cpp
+@@ -222,6 +222,16 @@ bool AliasWrite(void* Addr, const void* Data, uint32_t Size) {
+   return Call(FEXUnixLibFunctions::AliasWrite, &Args) == STATUS_SUCCESS;
+ }
+ 
++void FutexWait(uint32_t* Addr, uint32_t Value) {
++  FEXUnixLib_Futex Args {.Addr = Addr, .Value = Value, .All = 0};
++  Call(FEXUnixLibFunctions::FutexWait, &Args);
++}
++
++void FutexWake(uint32_t* Addr, bool All) {
++  FEXUnixLib_Futex Args {.Addr = Addr, .Value = 0, .All = All ? 1U : 0U};
++  Call(FEXUnixLibFunctions::FutexWake, &Args);
++}
++
+ bool ZeroPages(void* Addr, size_t Size, uint32_t Prot) {
+   if (!Available()) {
+     return false;
+diff --git a/Source/Windows/Common/FEXUnixLib.h b/Source/Windows/Common/FEXUnixLib.h
+index 8d85b73..57c6910 100644
+--- a/Source/Windows/Common/FEXUnixLib.h
++++ b/Source/Windows/Common/FEXUnixLib.h
+@@ -57,6 +57,11 @@ uint32_t GetPID();
+ // Needs the engine's matching unix library: an older one has no such entry.
+ bool AliasWrite(void* Addr, const void* Data, uint32_t Size);
+ 
++// MetalHorizon HB_FEX_HOST_FUTEX=1: sleeps while *Addr == Value / wakes one or all sleepers, with one host call
++// (os_sync_wait_on_address). Needs the engine's matching unix library: an older one has no such entry.
++void FutexWait(uint32_t* Addr, uint32_t Value);
++void FutexWake(uint32_t* Addr, bool All);
++
+ // Highball HB_FEX_HOST_ZERO: maps fresh zero pages over the range, host protection Prot; false if the unix library
+ // lacks the entry or the call fails (the caller then takes the ntdll path)
+ bool ZeroPages(void* Addr, size_t Size, uint32_t Prot);
+diff --git a/Source/Windows/Common/InvalidationTracker.cpp b/Source/Windows/Common/InvalidationTracker.cpp
+index 9d80b67..e6fe21b 100644
+--- a/Source/Windows/Common/InvalidationTracker.cpp
++++ b/Source/Windows/Common/InvalidationTracker.cpp
+@@ -7,6 +7,8 @@
+ #include <FEXCore/Config/Config.h>
+ #include <FEXCore/Debug/InternalThreadState.h>
+ #include <FEXCore/Utils/SHMStats.h>
++#include <FEXCore/Utils/SpinWaitLock.h>
++#include <cstdlib>
+ #include "InvalidationTracker.h"
+ #include "FEXUnixLib.h"
+ #include <atomic>
+@@ -112,6 +114,50 @@ static bool ProtIsWritable(ULONG Prot) {
+   return (Prot & (PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) != 0;
+ }
+ 
++// MetalHorizon HB_FEX_BATCH_INVALIDATION=1: the threads' caches cleaned with one write lock per shared map
++static bool BatchInvalidationEnabled() {
++  static const bool Enabled = [] {
++    const char* Setting = getenv("HB_FEX_BATCH_INVALIDATION");
++    return Setting && Setting[0] == '1';
++  }();
++  return Enabled;
++}
++
++template<typename Map>
++static void InvalidateAllThreads(FEXCore::Context::Context& CTX, const Map& Threads, uint64_t Address, uint64_t Size) {
++  if (BatchInvalidationEnabled()) {
++    FEXCore::Core::InternalThreadState* List[1024];
++    size_t Count = 0;
++    for (auto& T : Threads) {
++      List[Count++] = T.second;
++      if (Count == std::size(List)) {
++        CTX.InvalidateThreadsCachedCodeRange(List, Count, Address, Size);
++        Count = 0;
++      }
++    }
++    if (Count) {
++      CTX.InvalidateThreadsCachedCodeRange(List, Count, Address, Size);
++    }
++    return;
++  }
++  for (auto& T : Threads) {
++    CTX.InvalidateThreadCachedCodeRange(T.second, Address, Size);
++  }
++}
++
++// MetalHorizon HB_FEX_INV_TRACE=1 (diagnosis): where invalidation time goes, once a second through Wine's debug output
++static bool InvTraceEnabled() {
++  static const bool Enabled = [] {
++    const char* Setting = getenv("HB_FEX_INV_TRACE");
++    return Setting && Setting[0] == '1';
++  }();
++  return Enabled;
++}
++static struct {
++  uint64_t Calls, Bytes, BuffersCycles, ThreadsCycles, ThreadsWalked, Last;
++  uint64_t Faults, FaultWait, FaultHold, FaultUntrap, FaultTotal;
++} InvTrace;
++
+ void InvalidationTracker::HandleMemoryProtectionNotification(uint64_t Address, uint64_t Size, ULONG Prot, FEXCore::Core::InternalThreadState* Thread) {
+   const auto AlignedBase = Address & FEXCore::Utils::FEX_PAGE_MASK;
+   const auto AlignedSize = (Address - AlignedBase + Size + FEXCore::Utils::FEX_PAGE_SIZE - 1) & FEXCore::Utils::FEX_PAGE_MASK;
+@@ -756,10 +802,14 @@ bool InvalidationTracker::HandleRWXAccessViolation(FEXCore::Core::InternalThread
+     FEXCore::Context::Context::CallRetResetSink Sink;
+     Sink.Count = 0;
+     const bool Stats = Thread && Thread->ThreadStats;
++    const bool Trace = InvTraceEnabled();
++    const uint64_t T0 = Trace ? FEXCore::Utils::SpinWaitLock::GetCycleCounter() : 0;
++    uint64_t T1 = 0, T2 = 0, T3 = 0;
+     // IntervalsLock cannot be held during invalidation
+     {
+       const uint64_t LockBegin = Stats ? FEXCore::SHMStats::GetCycleCounter() : 0;
+       std::scoped_lock Lock(CTX.GetCodeInvalidationMutex());
++      if (Trace) T1 = FEXCore::Utils::SpinWaitLock::GetCycleCounter();
+       // Highball (2026-10-19): how long a write fault waits for the compilation lock and holds it (the timer is
+       // declared after the lock, so it stops just before the unlock)
+       struct HoldTimer {
+@@ -795,11 +845,13 @@ bool InvalidationTracker::HandleRWXAccessViolation(FEXCore::Core::InternalThread
+       }
+ 
+       // Invalidate, then unprotect the faulting page with the compilation lock held to ensure that any racing invalidations are not dropped.
++      if (Trace) T2 = FEXCore::Utils::SpinWaitLock::GetCycleCounter();
+       const uint64_t UntrapBegin = Stats ? FEXCore::SHMStats::GetCycleCounter() : 0;
+       ULONG TmpProt;
+       void* TmpAddress = reinterpret_cast<void*>(FaultAddress);
+       SIZE_T TmpSize = 1;
+       NtProtectVirtualMemory(NtCurrentProcess(), &TmpAddress, &TmpSize, UntrapProt, &TmpProt);
++      if (Trace) T3 = FEXCore::Utils::SpinWaitLock::GetCycleCounter();
+       if (Stats) {
+         Thread->ThreadStats->AccumulatedSMCUntrapTime += FEXCore::SHMStats::GetCycleCounter() - UntrapBegin;
+       }
+@@ -816,6 +868,14 @@ bool InvalidationTracker::HandleRWXAccessViolation(FEXCore::Core::InternalThread
+       }
+     }
+     DetectMonoBackpatcherBlock(Thread, HostPc);
++    if (Trace) {
++      std::scoped_lock TraceLock(CTX.GetCodeInvalidationMutex());
++      InvTrace.Faults++;
++      InvTrace.FaultWait += T1 - T0;
++      InvTrace.FaultHold += T2 - T1;
++      InvTrace.FaultUntrap += T3 - T2;
++      InvTrace.FaultTotal += FEXCore::Utils::SpinWaitLock::GetCycleCounter() - T0;
++    }
+     return true;
+   }
+   return false;
+@@ -832,11 +892,9 @@ bool InvalidationTracker::RemoveBlockEntries(FEXCore::Core::InternalThreadState*
+   }
+   CTX.HbEraseBlockEntries(Entry, Block);
+   // The threads' lookup caches and call-return stacks, as InvalidateIntervalInternalLocked does for a range
+-  for (auto T : Threads) {
+-    CTX.InvalidateThreadCachedCodeRange(T.second, Entry, 1);
+-    if ((Block & FEXCore::Utils::FEX_PAGE_MASK) != (Entry & FEXCore::Utils::FEX_PAGE_MASK)) {
+-      CTX.InvalidateThreadCachedCodeRange(T.second, Block, 1);
+-    }
++  InvalidateAllThreads(CTX, Threads, Entry, 1);
++  if ((Block & FEXCore::Utils::FEX_PAGE_MASK) != (Entry & FEXCore::Utils::FEX_PAGE_MASK)) {
++    InvalidateAllThreads(CTX, Threads, Block, 1);
+   }
+   return true;
+ }
+@@ -1066,8 +1124,11 @@ void InvalidationTracker::InvalidateIntervalInternal(uint64_t Address, uint64_t
+   }
+ }
+ 
++
+ void InvalidationTracker::InvalidateIntervalInternalLocked(uint64_t Address, uint64_t Size, bool Retire) {
+   // NOTE: This assumes CodeInvalidationMutex is locked by the caller
++  const bool Trace = InvTraceEnabled();
++  const uint64_t TraceBegin = Trace ? FEXCore::Utils::SpinWaitLock::GetCycleCounter() : 0;
+   const uint64_t BuffersBegin = HbFaultStats ? FEXCore::SHMStats::GetCycleCounter() : 0;
+   if (Retire) {
+     CTX.RetireCodeBuffersCodeRange(Address, Size);
+@@ -1075,8 +1136,26 @@ void InvalidationTracker::InvalidateIntervalInternalLocked(uint64_t Address, uin
+     CTX.InvalidateCodeBuffersCodeRange(Address, Size);
+   }
+   const uint64_t ThreadsBegin = HbFaultStats ? FEXCore::SHMStats::GetCycleCounter() : 0;
+-  for (auto Thread : Threads) {
+-    CTX.InvalidateThreadCachedCodeRange(Thread.second, Address, Size);
++  const uint64_t TraceMid = Trace ? FEXCore::Utils::SpinWaitLock::GetCycleCounter() : 0;
++  InvalidateAllThreads(CTX, Threads, Address, Size);
++  if (Trace) {
++    const uint64_t End = FEXCore::Utils::SpinWaitLock::GetCycleCounter();
++    InvTrace.Calls++;
++    InvTrace.Bytes += Size;
++    InvTrace.BuffersCycles += TraceMid - TraceBegin;
++    InvTrace.ThreadsCycles += End - TraceMid;
++    InvTrace.ThreadsWalked += Threads.size();
++    const uint64_t Freq = FEXCore::Utils::SpinWaitLock::CycleCounterFrequency;
++    if (End - InvTrace.Last > Freq) {
++      LogMan::Msg::EFmt("hb-inv: {} invalidations, {} KB, buffers {} us, threads {} us ({} thread walks) | {} write faults: "
++                        "lock wait {} us, lock held {} us, untrap {} us, whole handler {} us",
++                        InvTrace.Calls, InvTrace.Bytes >> 10, InvTrace.BuffersCycles * 1000000 / Freq,
++                        InvTrace.ThreadsCycles * 1000000 / Freq, InvTrace.ThreadsWalked, InvTrace.Faults,
++                        InvTrace.FaultWait * 1000000 / Freq, InvTrace.FaultHold * 1000000 / Freq,
++                        InvTrace.FaultUntrap * 1000000 / Freq, InvTrace.FaultTotal * 1000000 / Freq);
++      InvTrace = {};
++      InvTrace.Last = End;
++    }
+   }
+   if (HbFaultStats) {
+     HbFaultStats->AccumulatedSMCInvBuffersTime += ThreadsBegin - BuffersBegin;
+diff --git a/Source/Windows/UnixLib/FEXUnixLib.h b/Source/Windows/UnixLib/FEXUnixLib.h
+index beb5fce..714dc49 100644
+--- a/Source/Windows/UnixLib/FEXUnixLib.h
++++ b/Source/Windows/UnixLib/FEXUnixLib.h
+@@ -14,9 +14,19 @@ enum class FEXUnixLibFunctions : uint32_t {
+   GetPID,
+   AliasWrite,
+   ZeroPages,
++  // MetalHorizon (2026-11-27): futex waits and wakes for FEX's locks (macOS os_sync_wait_on_address)
++  FutexWait,
++  FutexWake,
+   MAX,
+ };
+ 
++struct FEXUnixLib_Futex {
++  uint32_t* Addr;
++  uint32_t Value;
++  uint32_t All;
++};
++static_assert(sizeof(FEXUnixLib_Futex) == 16);
++
+ // Structures for passing arguments to unix library handlers.
+ // This must match between wow64, arm64ec, and Linux.
+ struct FEXUnixLib_SetHardwareTSOControlArgs {
