@@ -3,7 +3,7 @@
 *GamePlay on the M5 Max 64Gb MacBook Pro at Max settings
 
 **The most complete way to play Forza Horizon 6 on a Mac: your own copy from the Xbox / Microsoft Store, PC Game
-Pass or Steam, on Apple silicon. One app, one button, 60 frames a second on an M5 Pro.**
+Pass or Steam And your own exe., on Apple silicon. One app, one button, 60 frames a second on an M5 Pro.**
 
 **[⬇ Download the latest version](../../releases/latest)** · **[☕ Support it on Buy Me a Coffee](https://buymeacoffee.com/zaidalexandre)** · **[Report a problem](../../issues)**
 
