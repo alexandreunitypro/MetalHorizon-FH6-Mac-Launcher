@@ -261,21 +261,40 @@ struct Setup {
         fileExists(path + "/steam_api64.dll") || path.lowercased().contains("/steamapps/common/")
     }
 
+    /// A preinstalled Forza Horizon 6 the player already has: the local edition runs it with the full Blackwell stack
+    /// (both routes), not a generic Wine launcher, so the chosen file must be forzahorizon6.exe.
     var customExeCheck: Check {
         guard !customExePath.isEmpty else {
-            return Check(ok: false, text: "No EXE chosen yet", fix: "Pick a Windows .exe file to launch.")
+            return Check(ok: false, text: "No game chosen yet", fix: "Choose the forzahorizon6.exe of a copy you already have.")
+        }
+        guard (customExePath as NSString).lastPathComponent.caseInsensitiveCompare("forzahorizon6.exe") == .orderedSame else {
+            return Check(ok: false, text: "\((customExePath as NSString).lastPathComponent) · not Forza Horizon 6",
+                         fix: "The local edition runs Forza Horizon 6: choose its forzahorizon6.exe.")
+        }
+        if let target = try? FileManager.default.destinationOfSymbolicLink(atPath: customExePath), !fileExists(customExePath) {
+            return Check(ok: false, text: "\(customExePath) · the game files moved",
+                         fix: "forzahorizon6.exe points to \(target), which is gone (moved, renamed, or the drive is not connected). Choose it again.")
         }
         guard fileExists(customExePath) else {
             return Check(ok: false, text: "\(customExePath) · not found",
-                         fix: "The file is gone (moved, renamed, or the drive is not connected). Pick it again.")
+                         fix: "The file is gone (moved, renamed, or the drive is not connected). Choose it again.")
         }
-        return Check(ok: true, text: (customExePath as NSString).lastPathComponent)
+        return Check(ok: true, text: Setup.tildePath(customGameDirectory))
     }
 
-    /// The local-EXE prefix: beside the EXE, or in support when no EXE is chosen yet.
+    /// The folder that holds the player's forzahorizon6.exe.
+    var customGameDirectory: String { (customExePath as NSString).deletingLastPathComponent }
+
+    /// The local game's D3DMetal prefix: beside the EXE, or in support when none is chosen yet.
     var customExePrefix: String {
         if customExePath.isEmpty { return supportDirectory.appendingPathComponent("Custom").path }
-        return (customExePath as NSString).deletingLastPathComponent + "/.metalhorizon-wine"
+        return customGameDirectory + "/.metalhorizon-wine"
+    }
+
+    /// The local game's native-engine prefix (its own, as for the Xbox edition).
+    var customNativePrefix: String {
+        if customExePath.isEmpty { return supportDirectory.appendingPathComponent("Custom-native").path }
+        return customGameDirectory + "/.metalhorizon-native"
     }
 
     var gameCheck: Check {
@@ -420,7 +439,7 @@ struct Setup {
     }
 
     /// The native engine's own prefix: an environment never moves between the Rosetta engine and the native one.
-    var nativePrefix: String { gameDirectory + "/.metalhorizon-native" }
+    var nativePrefix: String { edition == .localExe ? customNativePrefix : gameDirectory + "/.metalhorizon-native" }
 
     /// The engine the next Play uses (RouteDecision), from this Mac, the choice in Settings and the last runs.
     func routeDecision(facts: MachineFacts = .current, health: RouteHealth = .load()) -> RouteDecision {
@@ -514,11 +533,21 @@ struct Setup {
         return env
     }
 
-    /// What metalhorizon-custom.sh reads.
-    func customExeEnvironment(gameInput: Bool = false, gameLog: URL? = nil) -> [String: String] {
+    /// What metalhorizon-custom.sh reads: the local Forza Horizon 6 run gets the same stack as the Xbox edition
+    /// (both routes, all the graphics tuning), pointed at the player's own folder, but with no xodus — no Microsoft
+    /// account, no download, no licence service. The copy brings its own licensing.
+    func customExeEnvironment(resources: URL, gameInput: Bool = false, gameLog: URL? = nil,
+                              route: ResolvedRoute = .d3dmetal) -> [String: String] {
         var env = optionsEnvironment(gameInput: gameInput)
-        env["MH_CUSTOM_EXE"] = customExePath
-        env["MH_PREFIX"] = customExePrefix
+        env["MH_ROUTE"] = route.rawValue
+        env["MH_GAME"] = customGameDirectory
+        if route == .native {
+            env["MH_NATIVE"] = NativeEngine.directory
+            env["MH_PREFIX"] = customNativePrefix
+            env["MH_NATIVE_SETTINGS"] = resources.appendingPathComponent("fh6-native-UserConfigSelections.xml").path
+        } else {
+            env["MH_PREFIX"] = customExePrefix
+        }
         if let gameLog { env["MH_GAME_LOG"] = gameLog.path }
         return env
     }

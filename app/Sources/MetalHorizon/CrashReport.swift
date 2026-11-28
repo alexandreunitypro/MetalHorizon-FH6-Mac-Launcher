@@ -143,7 +143,11 @@ struct CrashReport: Identifiable {
             let version = tag.range(of: #"Version="[0-9.]+""#, options: .regularExpression).map { String(tag[$0]).dropFirst(9).dropLast() } ?? "?"
             return "Xbox \(version)"
         case .localExe:
-            return "Local EXE (\((setup.customExePath as NSString).lastPathComponent))"
+            guard let text = try? String(contentsOfFile: setup.customGameDirectory + "/appxmanifest.xml", encoding: .utf8),
+                  let identity = text.range(of: #"<Identity [^>]*Version="([0-9.]+)""#, options: .regularExpression) else { return "Local (unknown version)" }
+            let tag = String(text[identity])
+            let version = tag.range(of: #"Version="[0-9.]+""#, options: .regularExpression).map { String(tag[$0]).dropFirst(9).dropLast() } ?? "?"
+            return "Local \(version)"
         }
     }
 

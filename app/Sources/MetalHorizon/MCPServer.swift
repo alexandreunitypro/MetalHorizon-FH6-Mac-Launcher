@@ -643,7 +643,7 @@ enum MCPServer {
         case .localExe:
             script = resources.appendingPathComponent("metalhorizon-custom.sh").path
             args = [script]
-            env = setup.customExeEnvironment(gameInput: gameInput)
+            env = setup.customExeEnvironment(resources: resources, gameInput: gameInput, route: setup.routeDecision().route)
         }
         guard fileExists(script) else { throw ToolError(message: "This copy of MetalHorizon has no Play script (development build?).") }
         var dry = env

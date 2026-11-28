@@ -240,29 +240,52 @@ final class ScriptTests: XCTestCase {
         XCTAssertTrue(Diagnostics.scan(text: out, source: "t").contains { $0.id == "native-loader" }, out)
     }
 
-    func testCustomExeDryRunCarriesTheOptions() throws {
+    /// The local Forza Horizon 6 gets the Xbox edition's D3DMetal stack, pointed at the player's own folder, and no xodus.
+    func testLocalGameD3DMetalDryRun() throws {
         var env = try fakeComponents(i386: false)
-        try touch("game/setup.exe")
-        env.merge(["MH_CUSTOM_EXE": root.appendingPathComponent("game/setup.exe").path,
+        try touch("FH6/forzahorizon6.exe")
+        env.merge(["MH_GAME": root.appendingPathComponent("FH6").path,
                    "MH_DRY_RUN": "1", "MH_GAMEINPUT": "1", "MH_METALFX": "1", "MH_MAX_FPS": "60", "MH_HUD": "1"]) { _, b in b }
         let (code, out) = try run("metalhorizon-custom.sh", env: env)
         XCTAssertEqual(code, 0, out)
-        XCTAssertTrue(out.contains("run: \(root.appendingPathComponent("engine/bin/wine").path) setup.exe"), out)
-        XCTAssertTrue(out.contains("cwd: \(root.appendingPathComponent("game").path)"), out)
-        XCTAssertTrue(out.contains("WINEPREFIX=\"\(root.appendingPathComponent("game/.metalhorizon-wine").path)\""), out)
+        XCTAssertTrue(out.contains("run: \(root.appendingPathComponent("engine/bin/wine").path) forzahorizon6.exe"), out)
+        XCTAssertTrue(out.contains("cwd: \(root.appendingPathComponent("FH6").path)"), out)
+        XCTAssertTrue(out.contains("WINEPREFIX=\"\(root.appendingPathComponent("FH6/.metalhorizon-wine").path)\""), out)
         XCTAssertTrue(out.contains("WINE_GAMEINPUT=\"1\""), out)
         XCTAssertTrue(out.contains("D3DM_ENABLE_METALFX=\"1\""), out)
         XCTAssertTrue(out.contains("D3DM_MAX_FPS=\"60\""), out)
         XCTAssertTrue(out.contains("CX_GRAPHICS_BACKEND=\"d3dmetal\""), out)
-        XCTAssertFalse(out.contains("xodus"), "no xodus service for a custom EXE: \(out)")
+        XCTAssertTrue(out.contains("D3DM_VENDOR_ID=\"4318\""), out)
+        // no account, no download, no licence service: the copy brings its own
+        XCTAssertFalse(out.lowercased().contains("xodus"), "no xodus for the local game: \(out)")
     }
 
-    func testCustomExeMissingEXEFails() throws {
+    /// The native route carries vkd3d-proton on KosmicKrisp and the FEX switches, into the game's own native prefix.
+    func testLocalGameNativeDryRun() throws {
+        try touch("native/engine/bin/wine", executable: true, contents: "#!/bin/bash\necho fake native wine\n")
+        try touch("native/engine/lib/libgnutls.30.dylib")
+        try touch("native/renderers/vkd3d/wine/aarch64-windows/d3d12.dll")
+        try touch("native/renderers/kosmickrisp/kosmickrisp_icd.json", contents: "{}")
+        try touch("FH6/forzahorizon6.exe")
+        let env = ["MH_ROUTE": "native", "MH_NATIVE": root.appendingPathComponent("native").path,
+                   "MH_GAME": root.appendingPathComponent("FH6").path,
+                   "MH_LOGS": root.appendingPathComponent("logs").path, "MH_DRY_RUN": "1"]
+        let (code, out) = try run("metalhorizon-custom.sh", env: env)
+        XCTAssertEqual(code, 0, out)
+        XCTAssertTrue(out.contains("WINEPREFIX=\"\(root.appendingPathComponent("FH6/.metalhorizon-native").path)\""), out)
+        XCTAssertTrue(out.contains("VKD3D_FEATURE_LEVEL=\"12_1\""), out)
+        XCTAssertTrue(out.contains("FEX_SMCCHECKS=\"mtrack\""), out)
+        XCTAssertFalse(out.contains("CX_GRAPHICS_BACKEND"), "no D3DMetal on the native route: \(out)")
+        XCTAssertFalse(out.lowercased().contains("xodus"), "no xodus for the local game: \(out)")
+    }
+
+    func testLocalGameMissingExeFails() throws {
         var env = try fakeComponents(i386: false)
-        env["MH_CUSTOM_EXE"] = root.appendingPathComponent("nowhere/game.exe").path
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("FH6"), withIntermediateDirectories: true)
+        env["MH_GAME"] = root.appendingPathComponent("FH6").path
         let (code, out) = try run("metalhorizon-custom.sh", env: env)
         XCTAssertNotEqual(code, 0)
-        XCTAssertTrue(out.contains("the EXE is not there"), out)
+        XCTAssertTrue(out.contains("no forzahorizon6.exe"), out)
     }
 
     /// The video memory follows the Mac (16 -> 8, 24 -> 16, 48 -> 24, 64 -> 32 GB).

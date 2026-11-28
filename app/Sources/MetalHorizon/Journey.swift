@@ -25,7 +25,7 @@ struct NextStep {
 extension LauncherModel {
     /// The engine the next Play uses is installed (the native one, or Blackwell Engine with D3DMetal and the shim).
     private var componentsDone: Bool {
-        edition == .xbox && routeDecision.route == .native ? setup.componentsReady(for: .native) : setup.componentsReady
+        (edition == .xbox || edition == .localExe) && routeDecision.route == .native ? setup.componentsReady(for: .native) : setup.componentsReady
     }
 
     /// Steam is signed in once and the game is in its library, fully downloaded.
@@ -44,7 +44,7 @@ extension LauncherModel {
                     ("library", tr("Library"), steamLibraryDone)]
         case .localExe:
             done = [("engine", tr("Engine"), componentsDone),
-                    ("exe", tr("EXE"), setup.customExeCheck.ok)]
+                    ("game", tr("Game"), setup.customExeCheck.ok)]
         }
         var current = done.firstIndex { !$0.2 } ?? done.count
         if activity == .game { current = done.count }
@@ -104,8 +104,8 @@ extension LauncherModel {
             }
         case .localExe:
             if !setup.customExeCheck.ok {
-                return NextStep(action: .chooseExe, title: tr("Choose an EXE"), symbol: "doc.badge.plus",
-                                hint: tr("Pick a Windows .exe file on this Mac or an external drive. MetalHorizon runs it through its Wine engine and D3DMetal."))
+                return NextStep(action: .chooseExe, title: tr("Choose Forza Horizon 6"), symbol: "doc.badge.plus",
+                                hint: tr("Point MetalHorizon at the forzahorizon6.exe of a copy you already have, on this Mac or an external drive. It runs with the full engine, no account and no download."))
             }
         }
         return NextStep(action: .play, title: tr("Play"), symbol: "play.fill", hint: quit)

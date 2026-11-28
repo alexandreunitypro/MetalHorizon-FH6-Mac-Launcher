@@ -143,7 +143,7 @@ struct LauncherView: View {
             Text(tr({
                 switch model.edition {
                 case .steam: return "Your Steam copy, on this Mac."
-                case .localExe: return "A Windows program, on this Mac."
+                case .localExe: return "Your own copy, on this Mac."
                 case .xbox: return model.ownership == .gamePass ? "Your Game Pass copy, on this Mac." : "Your Xbox copy, on this Mac."
                 }
             }()))
@@ -197,7 +197,7 @@ struct LauncherView: View {
                 .textSelection(.enabled)
                 .animation(nil, value: model.status)
 
-            if model.edition == .xbox && !model.routeDecision.reason.isEmpty {
+            if (model.edition == .xbox || model.edition == .localExe) && !model.routeDecision.reason.isEmpty {
                 EngineLine(decision: model.routeDecision)
             }
         }
@@ -234,11 +234,11 @@ struct LauncherView: View {
                     Button {
                         model.chooseCustomExe()
                     } label: {
-                        Label(model.customExePath.isEmpty ? tr("No EXE chosen") : Setup.tildePath(model.customExePath),
-                              systemImage: "doc.badge.gearshape")
+                        Label(model.customExePath.isEmpty ? tr("No game chosen") : Setup.tildePath(model.setup.customGameDirectory),
+                              systemImage: "folder")
                     }
                     .buttonStyle(.plain).foregroundStyle(.secondary)
-                    .help("The Windows .exe to run. Click to choose another.")
+                    .help("The folder of your Forza Horizon 6. Click to choose another.")
                     .disabled(model.isBusy)
                 }
             }
@@ -979,7 +979,7 @@ struct WelcomeSheet: View {
                 tile(.xbox, ownership: .purchase, title: "Xbox / Microsoft Store", detail: "Bought with your Microsoft account. MetalHorizon downloads it.")
                 tile(.xbox, ownership: .gamePass, title: "PC Game Pass", detail: "Or Game Pass Ultimate, on your Microsoft account. MetalHorizon downloads it.")
                 tile(.steam, ownership: nil, title: "Steam", detail: "Steam runs on this Mac, in a space of its own.")
-                tile(.localExe, ownership: nil, title: "Local EXE", detail: "A Windows .exe on this Mac or an external drive, run through Wine and D3DMetal.")
+                tile(.localExe, ownership: nil, title: "Already Installed", detail: "A copy of the game you already have on this Mac or an external drive. No account, no download.")
             }
             .padding(.top, 24)
 

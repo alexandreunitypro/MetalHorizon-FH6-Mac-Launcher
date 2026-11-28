@@ -510,15 +510,17 @@ final class LauncherModel: ObservableObject {
 
     func chooseCustomExe() {
         let panel = NSOpenPanel()
-        panel.title = tr("Choose a Windows Program")
-        panel.message = tr("Pick a .exe file on this Mac or an external drive. MetalHorizon runs it through its Wine engine and D3DMetal.")
+        panel.title = tr("Choose Forza Horizon 6")
+        panel.message = tr("Pick the forzahorizon6.exe of a copy you already have, on this Mac or an external drive. MetalHorizon runs it with the full engine — no account, no download.")
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = false
         panel.allowedContentTypes = [.init(filenameExtension: "exe")!]
         guard panel.runModal() == .OK, let url = panel.url else { return }
         customExePath = url.path
-        status = "\((customExePath as NSString).lastPathComponent) chosen. Press Play to launch it."
+        let check = setup.customExeCheck
+        status = check.ok ? "Forza Horizon 6 chosen in \(Setup.tildePath(setup.customGameDirectory)). Press Play."
+                          : (check.fix ?? check.text)
     }
 
     func revealLogs() { NSWorkspace.shared.open(logDirectory) }
@@ -771,7 +773,7 @@ final class LauncherModel: ObservableObject {
                 switch current.edition {
                 case .xbox: status = current.gameCheck.ok ? "Ready." : "The engines are installed. Download the game."
                 case .steam: status = current.steamClientCheck.ok ? "Ready." : "Blackwell Engine Steam and D3DMetal are installed. Install Steam."
-                case .localExe: status = current.customExeCheck.ok ? "Ready." : "Blackwell Engine and D3DMetal are installed. Choose an EXE."
+                case .localExe: status = current.customExeCheck.ok ? "Ready." : "Blackwell Engine and D3DMetal are installed. Choose your Forza Horizon 6."
                 }
             } else {
                 status = "Some components are missing; see what needs attention."
@@ -1133,17 +1135,24 @@ final class LauncherModel: ObservableObject {
         relaunchedThisPlay = false
         Task {
             // what the next run needs, installed first (the native engine's pieces when this Mac takes it)
-            let wanted = edition == .localExe ? ResolvedRoute.d3dmetal : setup.routeDecision().route
+            let wanted = setup.routeDecision().route
             if !setup.componentsReady(for: wanted) || !setup.componentsReady || (edition == .steam && !setup.readyToPlay) {
                 await installComponents()
             }
             if edition == .localExe {
-                guard setup.customExeCheck.ok, setup.componentsReady else {
-                    status = setup.customExeCheck.ok ? "Some components are missing; see what needs attention."
-                                                     : (setup.customExeCheck.fix ?? "Choose a .exe file first.")
+                // the local Forza Horizon 6 gets the full stack and the Autopilot repairs (in startGame), on the same
+                // route as the Xbox edition, but no account, no download and no licence service: its copy brings those.
+                var route = setup.routeDecision().route
+                if route == .native && !setup.componentsReady(for: .native) { route = .d3dmetal }
+                guard setup.customExeCheck.ok else {
+                    status = setup.customExeCheck.fix ?? "Choose Forza Horizon 6 first."
                     return
                 }
-                startGame(route: .d3dmetal)
+                guard setup.componentsReady(for: route) else {
+                    status = "Some components are missing; see what needs attention."
+                    return
+                }
+                startGame(route: route)
                 return
             }
             if edition == .steam {
@@ -1196,15 +1205,19 @@ final class LauncherModel: ObservableObject {
         let gameInput = Controllers.gameInputEnabled(mode: controllerMode, connected: connected)
         userStoppedRun = false
         if edition == .localExe {
-            runRoute = .d3dmetal
-            let exeName = (customExePath as NSString).lastPathComponent
-            let gameLog = logDirectory.appendingPathComponent("game.log")
+            for repair in Autopilot.beforePlay(setup: setup, route: route) { RepairLog.record(repair) }
+            recentRepairs = RepairLog.recent()
+            runRoute = route
+            let first = route == .native && !fileExists(setup.customNativePrefix + "/system.reg")
+            let playing = route == .native
+                ? (first ? "First start on the native engine: the game spends about 10 minutes on Optimizing for your PC, once."
+                         : "Playing Forza Horizon 6 on the native engine\(gameInput ? " (controllers on)" : "").")
+                : "Playing Forza Horizon 6\(gameInput ? " (controllers on)" : ""). Close the window or quit from the game's menu."
             run(executable: URL(fileURLWithPath: "/bin/bash"),
                 arguments: [resources.appendingPathComponent("metalhorizon-custom.sh").path],
-                environment: setup.customExeEnvironment(gameInput: gameInput, gameLog: gameLog),
-                activity: .game, statusText: "Running \(exeName). Close its window or use its own quit menu.",
-                logName: "custom") { code in
-                code == 0 ? "\(exeName) closed." : "\(exeName) stopped (error \(code))."
+                environment: setup.customExeEnvironment(resources: resources, gameInput: gameInput, route: route),
+                activity: .game, statusText: playing, logName: "custom") { code in
+                code == 0 ? "Game closed." : "The game stopped (error \(code)). What to do shows under the button."
             }
             return
         }
@@ -1480,7 +1493,7 @@ final class LauncherModel: ObservableObject {
         switch edition {
         case .xbox: return "MetalHorizon installs Blackwell Engine and D3DMetal by itself. Sign in, download the game, then click Play."
         case .steam: return "Install Steam, open it and sign in, install Forza Horizon 6 from your Steam Library, then click Play."
-        case .localExe: return "Choose a Windows .exe file, then click Play. MetalHorizon runs it through its Wine engine and D3DMetal."
+        case .localExe: return "Choose your Forza Horizon 6, then click Play. MetalHorizon runs the copy you have with its full engine — no account, no download."
         }
     }
 

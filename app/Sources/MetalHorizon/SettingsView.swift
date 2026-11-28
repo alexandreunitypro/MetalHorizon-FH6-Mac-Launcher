@@ -91,10 +91,11 @@ private struct GeneralSettings: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 case .localExe:
-                    CheckRow(title: "EXE", check: model.setup.customExeCheck, button: "Choose…", action: model.chooseCustomExe)
-                    Text("The Wine prefix is created beside the EXE, in a .metalhorizon-wine folder.")
+                    CheckRow(title: "Forza Horizon 6", check: model.setup.customExeCheck, button: "Choose…", action: model.chooseCustomExe)
+                    Text("Point MetalHorizon at the forzahorizon6.exe of a copy you already have. It runs with the same engine as the Xbox edition (native or D3DMetal), with no Microsoft account, no download and no licence service — your copy brings its own. The Wine prefix is created in the game's folder.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Section("Components") {
