@@ -1,5 +1,5 @@
 {
-  "note": "Everything Blackwell Engine Native 1.3.1 is built from, pinned. Order: extract wine, apply highball patches-arm64 (all, sorted), apply patches-arm64-xbox/0100 to 0105 in order, run engine/build-native.sh, then engine/package-native.sh with the three Highball archives below.",
+  "note": "Everything Blackwell Engine Native 1.3.2 is built from, pinned. Order: extract wine, apply highball patches-arm64 (all, sorted), apply patches-arm64-xbox/0100 to 0105 and 0108 in order (0106 and 0107 are research, not in any release), run engine/build-native.sh, then engine/package-native.sh with the three Highball archives below.",
   "wine": {
     "url": "https://dl.winehq.org/wine/source/11.x/wine-11.18.tar.xz",
     "sha256": "c6282f6d4daecf11f3ab9f9a2b6c598f67be7e28c363ba2cae8a3c44b611e7a4"
@@ -18,7 +18,8 @@
     "controllers": "engine/patches-arm64-xbox/0102-gameinput-xinput-pads-as-xbox.patch since Native 1.2: every pad GameInput reports through XInput is an Xbox One controller to the game (issue #15: a DualSense seen as connected that did nothing); WINE_GAMEINPUT_REAL_IDS=1 keeps their own ids",
     "store": "engine/patches-arm64-xbox/0103-xgameruntime-store-ownership-gamer-picture.patch since Native 1.3: the add-ons the account owns, their licences and the account's own gamer picture, from xodus-service (issue #18); what the game got before whenever the service cannot answer",
     "pads": "engine/patches-arm64-xbox/0104-gameinput-controller-ui-navigation-and-macos-pads.patch since Native 1.3: a pad is also a generic controller and a UI navigation device, as Windows reports an Xbox pad, and when XInput has no pad the pads macOS knows are read through GameController.framework (a PlayStation pad on Bluetooth, issue #15); WINE_GAMEINPUT_APPLE=0 turns that source off",
-    "dispatcher": "engine/patches-arm64-xbox/0105-gameinput-dispatcher.patch since Native 1.3.1: IGameInputDispatcher, so a game can run GameInput's callbacks itself, as on Windows (issue #15)"
+    "dispatcher": "engine/patches-arm64-xbox/0105-gameinput-dispatcher.patch since Native 1.3.1: IGameInputDispatcher, so a game can run GameInput's callbacks itself, as on Windows (issue #15)",
+    "unpackaged": "engine/patches-arm64-xbox/0108-kernelbase-unpackaged-length-untouched.patch since Native 1.3.2: engine/patches 0020 ported, so Microsoft's Gaming Runtime in a Steam game (no package identity) reads its MicrosoftGame.config instead of stopping with E_GAMERUNTIME_GAMECONFIG_BAD_FORMAT (issue #21); needed for the Steam edition on the native engine"
   },
   "llvm-mingw": {
     "url": "https://github.com/mstorsjo/llvm-mingw/releases/download/20260922/llvm-mingw-20260922-ucrt-macos-universal.tar.xz",

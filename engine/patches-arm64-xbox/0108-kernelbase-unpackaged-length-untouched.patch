@@ -1,0 +1,29 @@
+kernelbase: an unpackaged process gets APPMODEL_ERROR_NO_PACKAGE with *length untouched (engine/patches 0020, ported)
+
+engine/patches/0020 (Blackwell Engine 1.4.1, MetalHorizon 2.2.3, issue #21) on the native engine. Windows and
+CrossOver answer GetCurrentPackageFullName / FamilyName / Path for a process with no package identity with
+APPMODEL_ERROR_NO_PACKAGE alone, leaving *length as the caller set it. Wine set it to 0, and Microsoft's Gaming Runtime
+in a Steam game (no package identity, WINE_PACKAGE_MANIFEST with no <Identity>) then took the process for a packaged
+one and stopped with E_GAMERUNTIME_GAMECONFIG_BAD_FORMAT, so the game never reached its Xbox sign-in. Needed before
+the Steam edition can run on the native engine (brouillons/ETUDE-STEAM-NATIF.md); the Xbox edition, which has a
+package identity, takes the other branch and is unchanged.
+
+--- a/dlls/kernelbase/package.c
++++ b/dlls/kernelbase/package.c
+@@ -588,11 +588,11 @@
+ 
+     if (!length) return ERROR_INVALID_PARAMETER;
+     ensure_identity();
+-    if (!value)
+-    {
+-        *length = 0;
+-        return none_error;
+-    }
++    /* an unpackaged process: the error alone, *length left as the caller set it, as Windows' and CrossOver's
++     * answers leave it. Microsoft's Gaming Runtime then looks for MicrosoftGame.config beside the executable; with
++     * *length set to 0 it took the process for a packaged one and stopped with E_GAMERUNTIME_GAMECONFIG_BAD_FORMAT
++     * (a Steam game, issue #21). */
++    if (!value) return none_error;
+     needed = lstrlenW( value ) + 1;
+     if (*length < needed || !buffer)
+     {

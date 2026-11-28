@@ -667,7 +667,7 @@ final class LauncherModel: ObservableObject {
 
     /// Whether this Mac's next Play may use the native engine, so its pieces are worth installing now.
     private var wantsNative: Bool {
-        guard edition == .xbox, !nativeInstallFailed else { return false }
+        guard edition != .steam, !nativeInstallFailed else { return false }
         switch engineRoute {
         case .d3dmetal: return false
         case .native: return MachineFacts.current.nativeSupported
