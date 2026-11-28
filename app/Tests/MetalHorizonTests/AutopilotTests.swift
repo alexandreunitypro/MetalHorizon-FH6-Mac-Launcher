@@ -23,8 +23,9 @@ final class AutopilotTests: XCTestCase {
         XCTAssertTrue(forced.reason.contains("macOS 27"))
     }
 
-    func testTheNativeEngineNamesItsDefaultFrameCap() {
-        XCTAssertEqual(ResolvedRoute.native.noFrameCapTitle, "Automatic · 30 fps")
+    /// No frame cap by default on either route (2026-11-28; the native route capped at 30 before)
+    func testNoRouteHasADefaultFrameCap() {
+        XCTAssertEqual(ResolvedRoute.native.noFrameCapTitle, "None")
         XCTAssertEqual(ResolvedRoute.d3dmetal.noFrameCapTitle, "None")
     }
 

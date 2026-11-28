@@ -347,13 +347,7 @@ enum Doctor {
                                                  detail: "Opens the releases page; your settings, sign-in, engines and game stay.") {
                     a.openURL(issuesURL.deletingLastPathComponent().appendingPathComponent("releases")); return "The releases page is open."
                 }] }),
-        Ailment(id: "small-memory-defaults", title: "Settings for a Mac with little memory", moments: [.launch],
-                detect: { p in
-                    p.facts.memoryGB <= 16 && p.setup.maxFPS == 0 ? "This Mac has \(p.facts.memoryGB) GB: the game holds better with a frame cap." : nil
-                },
-                treatments: { _, a in [.automatic(title: "Frame cap set to 30") {
-                    a.setMaxFPS(30); return "Once, for this Mac; Settings › Graphics changes it."
-                }] }, maxAttempts: 1, window: 3650 * 86_400),
+        // (2026-11-28) no frame cap is set by default any more, small Macs included: the player picks one in Settings
         Ailment(id: "rosetta-missing", title: "Rosetta is not installed", moments: setupMoments,
                 detect: { p in
                     guard !p.rosetta else { return nil }

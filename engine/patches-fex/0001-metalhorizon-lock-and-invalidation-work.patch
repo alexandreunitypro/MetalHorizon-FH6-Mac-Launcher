@@ -1,6 +1,6 @@
-FEX: host futex for WritePriorityMutex (HB_FEX_HOST_FUTEX), batched thread invalidation (HB_FEX_BATCH_INVALIDATION),
-shared-only rewritten code (HB_FEX_SHARED_ONLY_REWRITTEN), invalidation trace (HB_FEX_INV_TRACE). MetalHorizon, research, 2026-11-27.
-On FEX-2610 + Highball 0001-0034. Measured: see engine/tests/fex-smc/README.md. SHARED_ONLY_REWRITTEN and BATCH_INVALIDATION hurt: keep off.
+FEX: host futex for WritePriorityMutex (HB_FEX_HOST_FUTEX), batched thread invalidation (HB_FEX_BATCH_INVALIDATION, off: worse),
+shared-only rewritten code (HB_FEX_SHARED_ONLY_REWRITTEN, off: ruins steady rewriting), invalidation trace to Wine debug output
+(HB_FEX_INV_TRACE). MetalHorizon, test, 2026-11-28. On FEX-2610 + Highball 0001-0034. See engine/tests/fex-smc/README.md.
 
 diff --git a/FEXCore/Source/Interface/Context/Context.h b/FEXCore/Source/Interface/Context/Context.h
 index a841302..c3d6c08 100644
@@ -384,10 +384,17 @@ index 8d85b73..57c6910 100644
  // lacks the entry or the call fails (the caller then takes the ntdll path)
  bool ZeroPages(void* Addr, size_t Size, uint32_t Prot);
 diff --git a/Source/Windows/Common/InvalidationTracker.cpp b/Source/Windows/Common/InvalidationTracker.cpp
-index 9d80b67..e6fe21b 100644
+index 9d80b67..8cac1bd 100644
 --- a/Source/Windows/Common/InvalidationTracker.cpp
 +++ b/Source/Windows/Common/InvalidationTracker.cpp
-@@ -7,6 +7,8 @@
+@@ -1,12 +1,15 @@
+ // SPDX-License-Identifier: MIT
+ 
+ #include <FEXCore/Utils/LogManager.h>
++#include <FEXCore/fextl/fmt.h>
+ #include <FEXCore/Utils/TypeDefines.h>
+ #include <FEXCore/Utils/SignalScopeGuards.h>
+ #include <FEXCore/Core/Context.h>
  #include <FEXCore/Config/Config.h>
  #include <FEXCore/Debug/InternalThreadState.h>
  #include <FEXCore/Utils/SHMStats.h>
@@ -396,7 +403,7 @@ index 9d80b67..e6fe21b 100644
  #include "InvalidationTracker.h"
  #include "FEXUnixLib.h"
  #include <atomic>
-@@ -112,6 +114,50 @@ static bool ProtIsWritable(ULONG Prot) {
+@@ -112,6 +115,50 @@ static bool ProtIsWritable(ULONG Prot) {
    return (Prot & (PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) != 0;
  }
  
@@ -447,7 +454,7 @@ index 9d80b67..e6fe21b 100644
  void InvalidationTracker::HandleMemoryProtectionNotification(uint64_t Address, uint64_t Size, ULONG Prot, FEXCore::Core::InternalThreadState* Thread) {
    const auto AlignedBase = Address & FEXCore::Utils::FEX_PAGE_MASK;
    const auto AlignedSize = (Address - AlignedBase + Size + FEXCore::Utils::FEX_PAGE_SIZE - 1) & FEXCore::Utils::FEX_PAGE_MASK;
-@@ -756,10 +802,14 @@ bool InvalidationTracker::HandleRWXAccessViolation(FEXCore::Core::InternalThread
+@@ -756,10 +803,14 @@ bool InvalidationTracker::HandleRWXAccessViolation(FEXCore::Core::InternalThread
      FEXCore::Context::Context::CallRetResetSink Sink;
      Sink.Count = 0;
      const bool Stats = Thread && Thread->ThreadStats;
@@ -462,7 +469,7 @@ index 9d80b67..e6fe21b 100644
        // Highball (2026-10-19): how long a write fault waits for the compilation lock and holds it (the timer is
        // declared after the lock, so it stops just before the unlock)
        struct HoldTimer {
-@@ -795,11 +845,13 @@ bool InvalidationTracker::HandleRWXAccessViolation(FEXCore::Core::InternalThread
+@@ -795,11 +846,13 @@ bool InvalidationTracker::HandleRWXAccessViolation(FEXCore::Core::InternalThread
        }
  
        // Invalidate, then unprotect the faulting page with the compilation lock held to ensure that any racing invalidations are not dropped.
@@ -476,7 +483,7 @@ index 9d80b67..e6fe21b 100644
        if (Stats) {
          Thread->ThreadStats->AccumulatedSMCUntrapTime += FEXCore::SHMStats::GetCycleCounter() - UntrapBegin;
        }
-@@ -816,6 +868,14 @@ bool InvalidationTracker::HandleRWXAccessViolation(FEXCore::Core::InternalThread
+@@ -816,6 +869,14 @@ bool InvalidationTracker::HandleRWXAccessViolation(FEXCore::Core::InternalThread
        }
      }
      DetectMonoBackpatcherBlock(Thread, HostPc);
@@ -491,7 +498,7 @@ index 9d80b67..e6fe21b 100644
      return true;
    }
    return false;
-@@ -832,11 +892,9 @@ bool InvalidationTracker::RemoveBlockEntries(FEXCore::Core::InternalThreadState*
+@@ -832,11 +893,9 @@ bool InvalidationTracker::RemoveBlockEntries(FEXCore::Core::InternalThreadState*
    }
    CTX.HbEraseBlockEntries(Entry, Block);
    // The threads' lookup caches and call-return stacks, as InvalidateIntervalInternalLocked does for a range
@@ -506,7 +513,7 @@ index 9d80b67..e6fe21b 100644
    }
    return true;
  }
-@@ -1066,8 +1124,11 @@ void InvalidationTracker::InvalidateIntervalInternal(uint64_t Address, uint64_t
+@@ -1066,8 +1125,11 @@ void InvalidationTracker::InvalidateIntervalInternal(uint64_t Address, uint64_t
    }
  }
  
@@ -518,7 +525,7 @@ index 9d80b67..e6fe21b 100644
    const uint64_t BuffersBegin = HbFaultStats ? FEXCore::SHMStats::GetCycleCounter() : 0;
    if (Retire) {
      CTX.RetireCodeBuffersCodeRange(Address, Size);
-@@ -1075,8 +1136,26 @@ void InvalidationTracker::InvalidateIntervalInternalLocked(uint64_t Address, uin
+@@ -1075,8 +1137,32 @@ void InvalidationTracker::InvalidateIntervalInternalLocked(uint64_t Address, uin
      CTX.InvalidateCodeBuffersCodeRange(Address, Size);
    }
    const uint64_t ThreadsBegin = HbFaultStats ? FEXCore::SHMStats::GetCycleCounter() : 0;
@@ -535,12 +542,18 @@ index 9d80b67..e6fe21b 100644
 +    InvTrace.ThreadsWalked += Threads.size();
 +    const uint64_t Freq = FEXCore::Utils::SpinWaitLock::CycleCounterFrequency;
 +    if (End - InvTrace.Last > Freq) {
-+      LogMan::Msg::EFmt("hb-inv: {} invalidations, {} KB, buffers {} us, threads {} us ({} thread walks) | {} write faults: "
-+                        "lock wait {} us, lock held {} us, untrap {} us, whole handler {} us",
-+                        InvTrace.Calls, InvTrace.Bytes >> 10, InvTrace.BuffersCycles * 1000000 / Freq,
-+                        InvTrace.ThreadsCycles * 1000000 / Freq, InvTrace.ThreadsWalked, InvTrace.Faults,
-+                        InvTrace.FaultWait * 1000000 / Freq, InvTrace.FaultHold * 1000000 / Freq,
-+                        InvTrace.FaultUntrap * 1000000 / Freq, InvTrace.FaultTotal * 1000000 / Freq);
++      // Straight to Wine's debug output: FEX's own log (FEX_SILENTLOG=0) writes two lines per code write fault
++      static auto WineDbgOut = reinterpret_cast<int(__cdecl*)(const char*)>(
++        GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "__wine_dbg_output"));
++      if (WineDbgOut) {
++        const auto Line = fextl::fmt::format(
++          "hb-inv: {} invalidations, {} KB, buffers {} us, threads {} us ({} thread walks) | {} write faults: "
++          "lock wait {} us, lock held {} us, untrap {} us, whole handler {} us\n",
++          InvTrace.Calls, InvTrace.Bytes >> 10, InvTrace.BuffersCycles * 1000000 / Freq, InvTrace.ThreadsCycles * 1000000 / Freq,
++          InvTrace.ThreadsWalked, InvTrace.Faults, InvTrace.FaultWait * 1000000 / Freq, InvTrace.FaultHold * 1000000 / Freq,
++          InvTrace.FaultUntrap * 1000000 / Freq, InvTrace.FaultTotal * 1000000 / Freq);
++        WineDbgOut(Line.c_str());
++      }
 +      InvTrace = {};
 +      InvTrace.Last = End;
 +    }

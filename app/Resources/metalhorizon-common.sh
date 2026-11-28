@@ -93,6 +93,16 @@ mh_memory_guard() {
 mh_native_game_env() {
     [ -d "$NATIVE/renderers/vkd3d/wine" ] || mh_fail "the native engine's vkd3d-proton is missing ($NATIVE/renderers/vkd3d)"
     [ -f "$NATIVE/renderers/kosmickrisp/kosmickrisp_icd.json" ] || mh_fail "the native engine's Vulkan driver is missing ($NATIVE/renderers/kosmickrisp)"
+    # FEX in the prefix follows the engine: Wine loads the copy in the prefix's system32 (measured 2026-11-28: a new
+    # xtajit64.dll in the engine alone was never used), so an engine with another FEX copies it there before Wine starts.
+    local fexdll
+    for fexdll in xtajit64.dll xtajit.dll; do
+        if [ -f "$ENGINE/lib/wine/aarch64-windows/$fexdll" ] && [ -d "$PREFIX/drive_c/windows/system32" ] &&
+           ! cmp -s "$ENGINE/lib/wine/aarch64-windows/$fexdll" "$PREFIX/drive_c/windows/system32/$fexdll"; then
+            cp "$ENGINE/lib/wine/aarch64-windows/$fexdll" "$PREFIX/drive_c/windows/system32/$fexdll" &&
+                echo "  FEX: the engine's $fexdll copied into the prefix"
+        fi
+    done
     export WINEDLLPATH_PREPEND="$NATIVE/renderers/vkd3d/wine"
     export WINEDLLOVERRIDES="dxgi,d3d11,d3d10core,d3d12,d3d12core=n,b;concrt140,msvcp140,msvcp140_1,msvcp140_2,msvcp140_atomic_wait,msvcp140_codecvt_ids,vccorlib140,vcomp140,vcruntime140,vcruntime140_1=n,b;gameoverlayrenderer64,gameoverlayrenderer=d;$WINEDLLOVERRIDES"
     export VKD3D_RELAX_DEVICE_CAPS=1 VKD3D_FEATURE_LEVEL=12_1 VKD3D_SHADER_MODEL=6_6 VKD3D_CONFIG=no_staggered_submit
@@ -109,6 +119,14 @@ mh_native_game_env() {
     export HB_FEX_PRIVATE_CHURN=20000 HB_DIRECT_CONTINUE=1 HB_FEX_MAPJIT=1 HB_FEX_SMC_RETIRE=1 HB_FEX_SMC_REINSTATE=1
     export HB_FEX_SMC_RETIRE_FAULTS=1 HB_FEX_CALLRET_EPOCH=1 HB_FEX_SMC_CACHE_FILTER=1 HB_FEX_SMC_REPLAY=0
     export FEX_SMCCHECKS=mtrack FEX_DISKCACHE=0
+    # FEX's locks and the copy protection (test, engine/patches-fex/0001): the freezes are FEX throwing away code the
+    # protection rewrites, under a lock whose sleepers Wine woke one call each (about 2 ms a page with 170 threads).
+    # The host futex wakes them in one call and readers spin 100 us before sleeping: 2x on the burst test, Highball's
+    # fidelity tests unchanged. Only with a FEX unix library that has the futex calls (an older one would crash on
+    # them). HB_FEX_INV_TRACE writes what FEX invalidates, once a second, to the game's log. MH_FEX_LOCKS=0: off.
+    if [ "${MH_FEX_LOCKS:-1}" != "0" ] && grep -q os_sync_wake_by_address_all "$ENGINE/lib/wine/aarch64-unix/libarm64ecfex.so" 2>/dev/null; then
+        export HB_FEX_HOST_FUTEX=1 HB_FEX_WFE_US=100 HB_FEX_INV_TRACE=1
+    fi
     # Blackwell NEXT (test): the freezes behind "Débit limité" are one game thread at a full core running its own x86
     # code under FEX (freeze captures, tools/freeze-report). FEX keeps x86's memory ordering for SIMD loads and stores
     # and for rep movs/stos as well; without it, SIMD over memory 28 -> 46 GB/s and rep movsb 26 -> 39-45 GB/s, while
@@ -144,11 +162,15 @@ mh_native_game_env() {
         export WINE_PARALLEL_READS_LOG="$(dirname "${GAME_LOG:-${LOGS:-$HOME/Library/Logs/MetalHorizon}/game.log}")/reads.log"
     fi
     export DXVK_CONFIG="dxgi.maxVideoMemoryBudget=$MH_GPU_MB;dxgi.maxDeviceMemory=$MH_GPU_MB;dxgi.maxSharedMemory=$MH_SHARED_MB;dxgi.customVendorId=8086;dxgi.customDeviceId=56a1;dxgi.customDeviceDesc=\"Intel(R) Arc(TM) A750 Graphics\""
-    # The frame cap: the route's 30 unless the player chose one. Metal holds each frame for its vsync slot when the cap
-    # divides 60 and 120 Hz (Highball's present pacing), which is what makes 30 even rather than 30 on average.
-    local cap="${MH_MAX_FPS:-0}"; [ "$cap" -gt 0 ] 2>/dev/null || cap=30
-    export DXVK_FRAME_RATE="$cap" VKD3D_FRAME_RATE="$cap"
-    [ $(( 60 % cap )) -eq 0 ] && export HB_PRESENT_PACE_FPS="$cap"
+    # The frame cap: none unless the player chose one (2026-11-28; the route's 30 before). With one, Metal holds each frame
+    # for its vsync slot when the cap divides 60 and 120 Hz (Highball's present pacing), which makes it even.
+    local cap="${MH_MAX_FPS:-0}"
+    if [ "$cap" -gt 0 ] 2>/dev/null; then
+        export DXVK_FRAME_RATE="$cap" VKD3D_FRAME_RATE="$cap"
+        [ $(( 60 % cap )) -eq 0 ] && export HB_PRESENT_PACE_FPS="$cap"
+    else
+        unset DXVK_FRAME_RATE VKD3D_FRAME_RATE HB_PRESENT_PACE_FPS
+    fi
     [ "${MH_HUD:-1}" != "0" ] && export MTL_HUD_ENABLED=1
     [ "${MH_GAMEINPUT:-0}" = "1" ] && export WINE_GAMEINPUT=1
     return 0

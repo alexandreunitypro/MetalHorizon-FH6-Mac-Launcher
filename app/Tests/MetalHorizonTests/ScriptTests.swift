@@ -173,7 +173,7 @@ final class ScriptTests: XCTestCase {
     }
 
     /// mh_run_game relaunches once after the Neural Engine failure, then stops on the clean run.
-    /// The native route: Highball's FH6 environment, its own prefix, the 30 cap unless the player chose one.
+    /// The native route: Highball's FH6 environment, its own prefix, no frame cap unless the player chose one.
     func testNativeDryRunCarriesTheRoute() throws {
         try touch("native/engine/bin/wine", executable: true, contents: "#!/bin/bash\necho fake native wine\n")
         try touch("native/engine/lib/libgnutls.30.dylib")
@@ -188,8 +188,8 @@ final class ScriptTests: XCTestCase {
         XCTAssertEqual(code, 0, out)
         XCTAssertTrue(out.contains("WINEPREFIX=\"\(root.appendingPathComponent("game").path)/.metalhorizon-native\""), out)
         XCTAssertTrue(out.contains("VKD3D_FEATURE_LEVEL=\"12_1\""), out)
-        XCTAssertTrue(out.contains("DXVK_FRAME_RATE=\"30\""), out)
-        XCTAssertTrue(out.contains("HB_PRESENT_PACE_FPS=\"30\""), out)
+        XCTAssertFalse(out.contains("DXVK_FRAME_RATE"), "no frame cap unless the player picks one: \(out)")
+        XCTAssertFalse(out.contains("HB_PRESENT_PACE_FPS"), out)
         XCTAssertTrue(out.contains("FEX_SMCCHECKS=\"mtrack\""), out)
         XCTAssertTrue(out.contains("FEX_VECTORTSOENABLED=\"0\""), out)
         XCTAssertFalse(out.contains("FEX_TSOENABLED"), "plain x86 ordering is kept: \(out)")
