@@ -66,7 +66,8 @@ private struct GeneralSettings: View {
                 LanguagePicker()
             }
             Section("Game") {
-                if model.edition == .xbox {
+                switch model.edition {
+                case .xbox:
                     Picker("You have the game", selection: $model.ownership) {
                         ForEach(XboxOwnership.allCases) { Text(tr($0.title)).tag($0) }
                     }
@@ -77,7 +78,7 @@ private struct GeneralSettings: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     CheckRow(title: "Game folder", check: model.setup.gameCheck, button: "Choose…", action: model.chooseGameDirectory)
-                } else {
+                case .steam:
                     CheckRow(title: "Steam", check: model.setup.steamClientCheck)
                     CheckRow(title: "Forza Horizon 6", check: model.setup.steamGameCheck)
                     LabeledContent("Steam's space on this Mac") {
@@ -87,6 +88,11 @@ private struct GeneralSettings: View {
                         }
                     }
                     Text(tr("%@. An existing Highball, CrossOver or Whisky bottle with Steam works too.", Setup.tildePath(model.setup.steamPrefixPath)))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                case .localExe:
+                    CheckRow(title: "EXE", check: model.setup.customExeCheck, button: "Choose…", action: model.chooseCustomExe)
+                    Text("The Wine prefix is created beside the EXE, in a .metalhorizon-wine folder.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

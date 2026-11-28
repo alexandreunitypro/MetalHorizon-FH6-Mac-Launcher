@@ -240,6 +240,31 @@ final class ScriptTests: XCTestCase {
         XCTAssertTrue(Diagnostics.scan(text: out, source: "t").contains { $0.id == "native-loader" }, out)
     }
 
+    func testCustomExeDryRunCarriesTheOptions() throws {
+        var env = try fakeComponents(i386: false)
+        try touch("game/setup.exe")
+        env.merge(["MH_CUSTOM_EXE": root.appendingPathComponent("game/setup.exe").path,
+                   "MH_DRY_RUN": "1", "MH_GAMEINPUT": "1", "MH_METALFX": "1", "MH_MAX_FPS": "60", "MH_HUD": "1"]) { _, b in b }
+        let (code, out) = try run("metalhorizon-custom.sh", env: env)
+        XCTAssertEqual(code, 0, out)
+        XCTAssertTrue(out.contains("run: \(root.appendingPathComponent("engine/bin/wine").path) setup.exe"), out)
+        XCTAssertTrue(out.contains("cwd: \(root.appendingPathComponent("game").path)"), out)
+        XCTAssertTrue(out.contains("WINEPREFIX=\"\(root.appendingPathComponent("game/.metalhorizon-wine").path)\""), out)
+        XCTAssertTrue(out.contains("WINE_GAMEINPUT=\"1\""), out)
+        XCTAssertTrue(out.contains("D3DM_ENABLE_METALFX=\"1\""), out)
+        XCTAssertTrue(out.contains("D3DM_MAX_FPS=\"60\""), out)
+        XCTAssertTrue(out.contains("CX_GRAPHICS_BACKEND=\"d3dmetal\""), out)
+        XCTAssertFalse(out.contains("xodus"), "no xodus service for a custom EXE: \(out)")
+    }
+
+    func testCustomExeMissingEXEFails() throws {
+        var env = try fakeComponents(i386: false)
+        env["MH_CUSTOM_EXE"] = root.appendingPathComponent("nowhere/game.exe").path
+        let (code, out) = try run("metalhorizon-custom.sh", env: env)
+        XCTAssertNotEqual(code, 0)
+        XCTAssertTrue(out.contains("the EXE is not there"), out)
+    }
+
     /// The video memory follows the Mac (16 -> 8, 24 -> 16, 48 -> 24, 64 -> 32 GB).
     func testMemoryPlanFollowsTheMac() throws {
         let common = resources.appendingPathComponent("metalhorizon-common.sh").path

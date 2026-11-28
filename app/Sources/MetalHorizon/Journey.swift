@@ -12,7 +12,7 @@ struct JourneyStep: Identifiable {
 }
 
 enum NextAction {
-    case installComponents, signIn, download, installSteam, openSteam, play
+    case installComponents, signIn, download, installSteam, openSteam, chooseExe, play
 }
 
 struct NextStep {
@@ -42,6 +42,9 @@ extension LauncherModel {
             done = [("engine", tr("Engine"), componentsDone),
                     ("steam", tr("Steam"), setup.steam.installed),
                     ("library", tr("Library"), steamLibraryDone)]
+        case .localExe:
+            done = [("engine", tr("Engine"), componentsDone),
+                    ("exe", tr("EXE"), setup.customExeCheck.ok)]
         }
         var current = done.firstIndex { !$0.2 } ?? done.count
         if activity == .game { current = done.count }
@@ -54,8 +57,12 @@ extension LauncherModel {
     }
 
     var next: NextStep {
-        let quit = edition == .xbox ? tr("Quit from the game's own menu, then give the cloud save 30 seconds.")
-                                    : tr("Quit from the game's own menu. Steam stays open in the background.")
+        let quit: String
+        switch edition {
+        case .xbox:  quit = tr("Quit from the game's own menu, then give the cloud save 30 seconds.")
+        case .steam: quit = tr("Quit from the game's own menu. Steam stays open in the background.")
+        case .localExe: quit = tr("Close the program's window or use its own quit menu.")
+        }
         if !componentsDone {
             return NextStep(action: .installComponents, title: tr("Install the Engine"), symbol: "arrow.down.circle",
                             hint: tr("Blackwell Engine and Apple's D3DMetal, set up by MetalHorizon. Nothing to download by hand."))
@@ -95,6 +102,11 @@ extension LauncherModel {
                 return NextStep(action: .openSteam, title: tr("Install the Game"), symbol: "icloud.and.arrow.down",
                                 hint: tr("Steam's own install window for Forza Horizon 6. Click Install there."))
             }
+        case .localExe:
+            if !setup.customExeCheck.ok {
+                return NextStep(action: .chooseExe, title: tr("Choose an EXE"), symbol: "doc.badge.plus",
+                                hint: tr("Pick a Windows .exe file on this Mac or an external drive. MetalHorizon runs it through its Wine engine and D3DMetal."))
+            }
         }
         return NextStep(action: .play, title: tr("Play"), symbol: "play.fill", hint: quit)
     }
@@ -106,6 +118,7 @@ extension LauncherModel {
         case .download: download()
         case .installSteam: installSteam()
         case .openSteam: openSteam()
+        case .chooseExe: chooseCustomExe()
         case .play: play()
         }
     }

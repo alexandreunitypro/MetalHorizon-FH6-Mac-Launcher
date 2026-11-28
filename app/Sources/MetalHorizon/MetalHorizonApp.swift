@@ -196,6 +196,9 @@ final class LauncherModel: ObservableObject {
     @Published var gameDirectory = "" {
         didSet { settingsStore().set(gameDirectory, forKey: SettingKey.gameDirectory); refreshChecks() }
     }
+    @Published var customExePath = "" {
+        didSet { settingsStore().set(customExePath, forKey: SettingKey.customExePath); refreshChecks() }
+    }
     @Published var steamPrefix = "" {
         didSet { settingsStore().set(steamPrefix, forKey: SettingKey.steamPrefix); refreshChecks() }
     }
@@ -319,6 +322,7 @@ final class LauncherModel: ObservableObject {
         }
         edition = saved.edition
         gameDirectory = saved.gameDirectory
+        customExePath = saved.customExePath
         steamPrefix = saved.steamPrefix
         engineDirectory = saved.engineDirectory
         d3dmetalDirectory = saved.d3dmetalDirectory
@@ -422,13 +426,17 @@ final class LauncherModel: ObservableObject {
         Setup(edition: edition, gameDirectory: gameDirectory, steamPrefix: steamPrefix, engineDirectory: engineDirectory,
               d3dmetalDirectory: d3dmetalDirectory, metalHUD: metalHUD, controllerMode: controllerMode,
               metalFX: metalFX, maxFPS: maxFPS, autoRetry: autoRetry, engineRoute: engineRoute, plainSync: plainSync,
-              ownership: ownership, engineChannel: engineChannel)
+              ownership: ownership, engineChannel: engineChannel, customExePath: customExePath)
     }
     var isBusy: Bool { activity != .idle }
     var canDownload: Bool { !isBusy && !gameDirectory.isEmpty && edition == .xbox }
     var canPlay: Bool {
         guard !isBusy else { return false }
-        return edition == .xbox ? setup.gameCheck.ok : setup.steamClientCheck.ok
+        switch edition {
+        case .xbox: return setup.gameCheck.ok
+        case .steam: return setup.steamClientCheck.ok
+        case .localExe: return setup.customExeCheck.ok
+        }
     }
 
     /// The checks before Play and what the last run left, recomputed off the main thread. A game package left behind
@@ -499,6 +507,19 @@ final class LauncherModel: ObservableObject {
     }
 
     func useDefaultSteamPrefix() { steamPrefix = "" }
+
+    func chooseCustomExe() {
+        let panel = NSOpenPanel()
+        panel.title = tr("Choose a Windows Program")
+        panel.message = tr("Pick a .exe file on this Mac or an external drive. MetalHorizon runs it through its Wine engine and D3DMetal.")
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.init(filenameExtension: "exe")!]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        customExePath = url.path
+        status = "\((customExePath as NSString).lastPathComponent) chosen. Press Play to launch it."
+    }
 
     func revealLogs() { NSWorkspace.shared.open(logDirectory) }
 
@@ -746,10 +767,15 @@ final class LauncherModel: ObservableObject {
         if let failure {
             status = failure
         } else {
-            status = current.componentsReady
-                ? (current.edition == .xbox ? (current.gameCheck.ok ? "Ready." : "The engines are installed. Download the game.")
-                   : (current.steamClientCheck.ok ? "Ready." : "Blackwell Engine Steam and D3DMetal are installed. Install Steam."))
-                : "Some components are missing; see what needs attention."
+            if current.componentsReady {
+                switch current.edition {
+                case .xbox: status = current.gameCheck.ok ? "Ready." : "The engines are installed. Download the game."
+                case .steam: status = current.steamClientCheck.ok ? "Ready." : "Blackwell Engine Steam and D3DMetal are installed. Install Steam."
+                case .localExe: status = current.customExeCheck.ok ? "Ready." : "Blackwell Engine and D3DMetal are installed. Choose an EXE."
+                }
+            } else {
+                status = "Some components are missing; see what needs attention."
+            }
         }
     }
 
@@ -1107,9 +1133,18 @@ final class LauncherModel: ObservableObject {
         relaunchedThisPlay = false
         Task {
             // what the next run needs, installed first (the native engine's pieces when this Mac takes it)
-            let wanted = setup.routeDecision().route
+            let wanted = edition == .localExe ? ResolvedRoute.d3dmetal : setup.routeDecision().route
             if !setup.componentsReady(for: wanted) || !setup.componentsReady || (edition == .steam && !setup.readyToPlay) {
                 await installComponents()
+            }
+            if edition == .localExe {
+                guard setup.customExeCheck.ok, setup.componentsReady else {
+                    status = setup.customExeCheck.ok ? "Some components are missing; see what needs attention."
+                                                     : (setup.customExeCheck.fix ?? "Choose a .exe file first.")
+                    return
+                }
+                startGame(route: .d3dmetal)
+                return
             }
             if edition == .steam {
                 guard setup.readyToPlay else {
@@ -1139,7 +1174,6 @@ final class LauncherModel: ObservableObject {
                 }
             }
             if exam.blocker == "account" {
-                // the game would only say Initialization Failed: stop here, with the way out under the button
                 activity = .idle
                 signInExpired = true
                 status = lastAccountProblem
@@ -1161,10 +1195,21 @@ final class LauncherModel: ObservableObject {
         let connected = Controllers.connected()
         let gameInput = Controllers.gameInputEnabled(mode: controllerMode, connected: connected)
         userStoppedRun = false
+        if edition == .localExe {
+            runRoute = .d3dmetal
+            let exeName = (customExePath as NSString).lastPathComponent
+            let gameLog = logDirectory.appendingPathComponent("game.log")
+            run(executable: URL(fileURLWithPath: "/bin/bash"),
+                arguments: [resources.appendingPathComponent("metalhorizon-custom.sh").path],
+                environment: setup.customExeEnvironment(gameInput: gameInput, gameLog: gameLog),
+                activity: .game, statusText: "Running \(exeName). Close its window or use its own quit menu.",
+                logName: "custom") { code in
+                code == 0 ? "\(exeName) closed." : "\(exeName) stopped (error \(code))."
+            }
+            return
+        }
         if edition == .steam {
             runRoute = .d3dmetal
-            // Steam's pre-launch notices wait for an answer the silent client cannot show, and the game never starts
-            // (issues #16, #17): recorded as seen while no client runs, the way Steam records them once shown.
             if !steamStatus.clientRunning,
                SteamLaunchNotice.markSeen(steamRoot: URL(fileURLWithPath: setup.steam.steamDirectory),
                                           appID: Int(steamAppID) ?? 2483190) > 0 {
@@ -1178,7 +1223,6 @@ final class LauncherModel: ObservableObject {
             }
             return
         }
-        // what can be repaired without asking, repaired now and written down
         for repair in Autopilot.beforePlay(setup: setup, route: route) { RepairLog.record(repair) }
         recentRepairs = RepairLog.recent()
         runRoute = route
@@ -1436,6 +1480,7 @@ final class LauncherModel: ObservableObject {
         switch edition {
         case .xbox: return "MetalHorizon installs Blackwell Engine and D3DMetal by itself. Sign in, download the game, then click Play."
         case .steam: return "Install Steam, open it and sign in, install Forza Horizon 6 from your Steam Library, then click Play."
+        case .localExe: return "Choose a Windows .exe file, then click Play. MetalHorizon runs it through its Wine engine and D3DMetal."
         }
     }
 

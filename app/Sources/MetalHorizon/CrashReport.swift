@@ -142,6 +142,8 @@ struct CrashReport: Identifiable {
             let tag = String(text[identity])
             let version = tag.range(of: #"Version="[0-9.]+""#, options: .regularExpression).map { String(tag[$0]).dropFirst(9).dropLast() } ?? "?"
             return "Xbox \(version)"
+        case .localExe:
+            return "Local EXE (\((setup.customExePath as NSString).lastPathComponent))"
         }
     }
 

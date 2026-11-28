@@ -140,8 +140,13 @@ struct LauncherView: View {
                 .font(.system(size: Theme.titleSize, weight: .bold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-            Text(tr(model.edition == .steam ? "Your Steam copy, on this Mac."
-                 : model.ownership == .gamePass ? "Your Game Pass copy, on this Mac." : "Your Xbox copy, on this Mac."))
+            Text(tr({
+                switch model.edition {
+                case .steam: return "Your Steam copy, on this Mac."
+                case .localExe: return "A Windows program, on this Mac."
+                case .xbox: return model.ownership == .gamePass ? "Your Game Pass copy, on this Mac." : "Your Xbox copy, on this Mac."
+                }
+            }()))
                 .font(.title3)
                 .foregroundStyle(.secondary)
         }
@@ -206,7 +211,8 @@ struct LauncherView: View {
             HStack(alignment: .firstTextBaseline, spacing: 20) {
                 controllersSummary
                 Spacer(minLength: 12)
-                if model.edition == .xbox {
+                switch model.edition {
+                case .xbox:
                     Button {
                         model.chooseGameDirectory()
                     } label: {
@@ -215,13 +221,25 @@ struct LauncherView: View {
                     .buttonStyle(.plain).foregroundStyle(.secondary)
                     .help("Where the game is. Click to choose another folder.")
                     .disabled(model.isBusy)
-                } else if model.setup.steam.installed {
-                    Button("Open Steam", action: model.openSteam)
-                        .buttonStyle(.plain).foregroundStyle(.secondary)
-                        .disabled(model.isBusy && model.activity != .game)
-                    Button("Stop Steam", action: model.stopSteam)
-                        .buttonStyle(.plain).foregroundStyle(.secondary)
-                        .disabled(model.isBusy || !model.steamStatus.clientRunning)
+                case .steam:
+                    if model.setup.steam.installed {
+                        Button("Open Steam", action: model.openSteam)
+                            .buttonStyle(.plain).foregroundStyle(.secondary)
+                            .disabled(model.isBusy && model.activity != .game)
+                        Button("Stop Steam", action: model.stopSteam)
+                            .buttonStyle(.plain).foregroundStyle(.secondary)
+                            .disabled(model.isBusy || !model.steamStatus.clientRunning)
+                    }
+                case .localExe:
+                    Button {
+                        model.chooseCustomExe()
+                    } label: {
+                        Label(model.customExePath.isEmpty ? tr("No EXE chosen") : Setup.tildePath(model.customExePath),
+                              systemImage: "doc.badge.gearshape")
+                    }
+                    .buttonStyle(.plain).foregroundStyle(.secondary)
+                    .help("The Windows .exe to run. Click to choose another.")
+                    .disabled(model.isBusy)
                 }
             }
             .font(.callout)
@@ -310,7 +328,7 @@ struct EditionSwitch: View {
 
     var body: some View {
         GlassSegments(selection: $edition, options: Edition.allCases.map { ($0, $0.shortTitle) })
-            .frame(width: 190)
+            .frame(width: 270)
             .help("Which copy of Forza Horizon 6 you own: \(Edition.allCases.map(\.title).joined(separator: " or "))")
             .accessibilityLabel("Edition")
     }
@@ -961,6 +979,7 @@ struct WelcomeSheet: View {
                 tile(.xbox, ownership: .purchase, title: "Xbox / Microsoft Store", detail: "Bought with your Microsoft account. MetalHorizon downloads it.")
                 tile(.xbox, ownership: .gamePass, title: "PC Game Pass", detail: "Or Game Pass Ultimate, on your Microsoft account. MetalHorizon downloads it.")
                 tile(.steam, ownership: nil, title: "Steam", detail: "Steam runs on this Mac, in a space of its own.")
+                tile(.localExe, ownership: nil, title: "Local EXE", detail: "A Windows .exe on this Mac or an external drive, run through Wine and D3DMetal.")
             }
             .padding(.top, 24)
 
@@ -969,7 +988,7 @@ struct WelcomeSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 20)
 
-            Text("1.0 Final Beta. Unofficial, not affiliated with Microsoft, Valve or Apple. You need your own copy of the game, or a Game Pass plan that includes it.")
+            Text("1.0 Final Beta. Unofficial, not affiliated with Microsoft, Valve or Apple.")
                 .font(.caption)
                 .foregroundStyle(.tertiary)
                 .fixedSize(horizontal: false, vertical: true)

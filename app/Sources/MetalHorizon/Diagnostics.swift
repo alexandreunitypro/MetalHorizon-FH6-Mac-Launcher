@@ -366,6 +366,11 @@ enum Diagnostics {
                 items.append(PreflightItem(id: "disk", title: "Free space", check: gb >= 20 ? Check(ok: true, text: "\(gb) GB")
                     : Check(ok: true, text: "\(gb) GB", fix: "Forza Horizon 6 needs about 160 GB in the Steam prefix's disk, plus 20 GB to play.")))
             }
+        case .localExe:
+            if !setup.customExePath.isEmpty, !fileExists(setup.customExePath) {
+                items.append(PreflightItem(id: "exe-missing", title: "EXE", check: Check(ok: false, text: "\(setup.customExePath) · not found",
+                    fix: "The file is gone (moved, renamed, or the drive is not connected). Choose it again in Settings.")))
+            }
         }
         return items
     }

@@ -25,6 +25,7 @@ enum SettingKey {
     static let plainSync = "metalhorizon.plainSync"
     static let ownership = "metalhorizon.xboxOwnership"
     static let engineChannel = "metalhorizon.engineChannel"
+    static let customExePath = "metalhorizon.customExePath"
 }
 
 /// Which Blackwell Engine plays: the public one, or the beta (alpha) one the player opted into in Settings › Advanced.
@@ -47,13 +48,25 @@ enum XboxOwnership: String, CaseIterable, Identifiable {
     var shortTitle: String { self == .purchase ? "Xbox" : "Game Pass" }
 }
 
-/// Which copy of the game: the Xbox / Microsoft Store one (xodus signs in and downloads it) or the Steam one
-/// (Steam itself, inside a prefix MetalHorizon manages).
+/// Which copy of the game: the Xbox / Microsoft Store one (xodus signs in and downloads it), the Steam one
+/// (Steam itself, inside a prefix MetalHorizon manages), or a local EXE the player already has.
 enum Edition: String, CaseIterable, Identifiable {
-    case xbox, steam
+    case xbox, steam, localExe
     var id: String { rawValue }
-    var title: String { self == .xbox ? "Xbox / Microsoft Store" : "Steam" }
-    var shortTitle: String { self == .xbox ? "Xbox" : "Steam" }
+    var title: String {
+        switch self {
+        case .xbox: return "Xbox / Microsoft Store"
+        case .steam: return "Steam"
+        case .localExe: return "Local EXE"
+        }
+    }
+    var shortTitle: String {
+        switch self {
+        case .xbox: return "Xbox"
+        case .steam: return "Steam"
+        case .localExe: return "Local"
+        }
+    }
 }
 
 /// The app's settings. Run from a development build (no bundle identifier), the same domain is used by name;
@@ -123,6 +136,7 @@ struct Setup {
     var plainSync = false           // Wine's plain synchronization instead of msync (the Autopilot sets it after an msync failure)
     var ownership = XboxOwnership.purchase
     var engineChannel = EngineChannel.stable
+    var customExePath = ""
 
     static func load() -> Setup {
         let defaults = settingsStore()
@@ -141,6 +155,7 @@ struct Setup {
         setup.plainSync = defaults.bool(forKey: SettingKey.plainSync)
         setup.ownership = XboxOwnership(rawValue: defaults.string(forKey: SettingKey.ownership) ?? "") ?? .purchase
         setup.engineChannel = EngineChannel(rawValue: defaults.string(forKey: SettingKey.engineChannel) ?? "") ?? .stable
+        setup.customExePath = defaults.string(forKey: SettingKey.customExePath) ?? ""
         return setup
     }
 
@@ -246,8 +261,29 @@ struct Setup {
         fileExists(path + "/steam_api64.dll") || path.lowercased().contains("/steamapps/common/")
     }
 
+    var customExeCheck: Check {
+        guard !customExePath.isEmpty else {
+            return Check(ok: false, text: "No EXE chosen yet", fix: "Pick a Windows .exe file to launch.")
+        }
+        guard fileExists(customExePath) else {
+            return Check(ok: false, text: "\(customExePath) · not found",
+                         fix: "The file is gone (moved, renamed, or the drive is not connected). Pick it again.")
+        }
+        return Check(ok: true, text: (customExePath as NSString).lastPathComponent)
+    }
+
+    /// The local-EXE prefix: beside the EXE, or in support when no EXE is chosen yet.
+    var customExePrefix: String {
+        if customExePath.isEmpty { return supportDirectory.appendingPathComponent("Custom").path }
+        return (customExePath as NSString).deletingLastPathComponent + "/.metalhorizon-wine"
+    }
+
     var gameCheck: Check {
-        edition == .steam ? steamGameCheck : xboxGameCheck
+        switch edition {
+        case .steam: return steamGameCheck
+        case .localExe: return customExeCheck
+        case .xbox: return xboxGameCheck
+        }
     }
 
     var xboxGameCheck: Check {
@@ -371,13 +407,15 @@ struct Setup {
         switch edition {
         case .xbox: return gameCheck.ok && componentsReady
         case .steam: return steamClientCheck.ok && steamGameCheck.ok && componentsReady
+        case .localExe: return customExeCheck.ok && componentsReady
         }
     }
 
     /// The prefix the working setup already has, else MetalHorizon's own (as in metalhorizon-play.sh); for Steam,
-    /// the Steam prefix.
+    /// the Steam prefix; for a local EXE, beside the EXE.
     var prefix: String {
         if edition == .steam { return steamPrefixPath }
+        if edition == .localExe { return customExePrefix }
         return fileExists(gameDirectory + "/.blackwell-wine") ? gameDirectory + "/.blackwell-wine" : gameDirectory + "/.metalhorizon-wine"
     }
 
@@ -472,6 +510,15 @@ struct Setup {
         env["MH_STEAM_APPID"] = steamAppID
         // the app itself, which records Steam's pre-launch notices as seen before a cold start (--steam-notices-seen)
         if let binary = Bundle.main.executablePath { env["MH_APP_BINARY"] = binary }
+        if let gameLog { env["MH_GAME_LOG"] = gameLog.path }
+        return env
+    }
+
+    /// What metalhorizon-custom.sh reads.
+    func customExeEnvironment(gameInput: Bool = false, gameLog: URL? = nil) -> [String: String] {
+        var env = optionsEnvironment(gameInput: gameInput)
+        env["MH_CUSTOM_EXE"] = customExePath
+        env["MH_PREFIX"] = customExePrefix
         if let gameLog { env["MH_GAME_LOG"] = gameLog.path }
         return env
     }

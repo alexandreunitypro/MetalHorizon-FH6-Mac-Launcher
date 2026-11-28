@@ -388,6 +388,8 @@ enum MCPServer {
         case .steam:
             checks.append(row("Steam", setup.steamClientCheck))
             checks.append(row("Forza Horizon 6 in Steam", setup.steamGameCheck))
+        case .localExe:
+            checks.append(row("EXE", setup.customExeCheck))
         }
         checks.append(row("engine", setup.engineCheck))
         checks.append(row("D3DMetal 4", setup.d3dmetalCheck))
@@ -638,6 +640,10 @@ enum MCPServer {
             script = resources.appendingPathComponent("metalhorizon-steam.sh").path
             args = [script, "play"]
             env = setup.steamEnvironment(gameInput: gameInput)
+        case .localExe:
+            script = resources.appendingPathComponent("metalhorizon-custom.sh").path
+            args = [script]
+            env = setup.customExeEnvironment(gameInput: gameInput)
         }
         guard fileExists(script) else { throw ToolError(message: "This copy of MetalHorizon has no Play script (development build?).") }
         var dry = env
