@@ -62,6 +62,28 @@ struct SessionInfo: Identifiable {
     var evidence: [String: String] = [:]   // finding id -> the line that showed it
 }
 
+/// A run's kind is the log name it was started with. The game's run has one name per edition, so the Autopilot, the
+/// Doctor, the crash report and the feedback read every edition's games the same way.
+enum GameRun {
+    static func kind(for edition: Edition) -> String {
+        switch edition {
+        case .xbox: return "play"
+        case .steam: return "steam-play"
+        case .localExe: return "local-play"
+        }
+    }
+
+    static func isGame(_ kind: String) -> Bool { Edition.allCases.contains { self.kind(for: $0) == kind } }
+
+    /// Runs the window and the Doctor show for an edition: Steam's own, or the others' (installs and sign-ins are
+    /// shared by Xbox and Local), without the other editions' games.
+    static func belongs(_ kind: String, to edition: Edition) -> Bool {
+        if edition == .steam { return kind.hasPrefix("steam") }
+        guard !kind.hasPrefix("steam") else { return false }
+        return !isGame(kind) || kind == self.kind(for: edition)
+    }
+}
+
 enum LogStore {
     static let keepSessions = 40
     static let maxBytes: Int64 = 1_500_000_000

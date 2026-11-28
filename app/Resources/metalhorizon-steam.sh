@@ -348,7 +348,7 @@ play_applaunch() {
     [ -f "$STEAM_DIR/config/loginusers.vdf" ] && grep -q '"AccountName"' "$STEAM_DIR/config/loginusers.vdf" && minutes=5
     minutes="${MH_WAIT_MINUTES:-$minutes}"
     # a client kept for the second way runs on DXMT: the game would inherit it
-    [ "$(cut -d' ' -f1 "$MARKER" 2>/dev/null)" = direct ] && stop_client && end_leftovers msync
+    [ "$(cut -d' ' -f1 "$MARKER" 2>/dev/null)" = direct ] && stop_client && end_leftovers "$GAME_SYNC"
     local notices_handled=0
     while :; do
         attempt=$((attempt + 1)); start=$(date +%s)
@@ -363,7 +363,7 @@ play_applaunch() {
             # answer this silent client cannot show, and the game never starts (issues #16, #17): recorded as seen first,
             # while no client runs, as Steam records them once shown (Highball's SteamLaunchNotice).
             [ -x "${MH_APP_BINARY:-}" ] && "$MH_APP_BINARY" --steam-notices-seen "$STEAM_DIR" "$APPID" 2>/dev/null | sed 's/^/  /'
-            mark game msync
+            mark game "$GAME_SYNC"
             ( cd "$STEAM_DIR" && export WINEDEBUG="$SIGNIN_TRACE" && "$ENGINE/bin/wine" "$STEAM_WIN" -silent -cef-disable-gpu -cef-disable-gpu-compositing \
                 -applaunch "$APPID" 2>&1 | signin_filter >> "$GAME_LOG" & )
         fi
@@ -374,7 +374,7 @@ play_applaunch() {
             notices_handled=1
             echo "== recording Steam's pre-launch notices as seen, then starting Steam again"
             stop_client
-            end_leftovers msync
+            end_leftovers "$GAME_SYNC"
             [ -x "${MH_APP_BINARY:-}" ] && "$MH_APP_BINARY" --steam-notices-seen "$STEAM_DIR" "$APPID" 2>/dev/null | sed 's/^/  /'
             sleep 2
             continue
@@ -397,10 +397,10 @@ play_direct() {
     [ -n "$dir" ] && [ -f "$STEAM_DIR/steamapps/common/$dir/forzahorizon6.exe" ] || mh_fail "the game's files are not in Steam's library folder (steamapps/common/$dir)"
     if [ "$(cut -d' ' -f1 "$MARKER" 2>/dev/null)" != direct ] || [ -z "$(client_pids)" ]; then
         [ -z "$(client_pids)" ] || stop_client
-        end_leftovers msync
-        echo "== starting Steam beside the game (silent, DXMT, msync)"
-        mark direct msync
-        ( window_env; export WINEMSYNC=1 WINEESYNC=0; cd "$STEAM_DIR" && exec "$ENGINE/bin/wine" "$STEAM_WIN" -silent >> "$GAME_LOG" 2>&1 & )
+        end_leftovers "$GAME_SYNC"
+        echo "== starting Steam beside the game (silent, DXMT, sync $GAME_SYNC)"
+        mark direct "$GAME_SYNC"
+        ( window_env; export WINEMSYNC="$([ "$GAME_SYNC" = msync ] && echo 1 || echo 0)" WINEESYNC=0; cd "$STEAM_DIR" && exec "$ENGINE/bin/wine" "$STEAM_WIN" -silent >> "$GAME_LOG" 2>&1 & )
         # the client signs in from its saved session; give it the time to be there for the game
         until [ "$waited" -ge 45 ]; do
             sleep 3; waited=$((waited + 3))
@@ -431,8 +431,13 @@ cmd_play() {
     [ $(( flags & 4 )) -ne 0 ] || mh_fail "Forza Horizon 6 is not fully installed yet (Steam state $flags): let Steam finish the download"
     [ -n "$D3DM" ] && [ -n "$SHIM" ] || mh_fail "MH_D3DMETAL and MH_SHIM are needed to play"
     mh_game_env
+    # The game's sync mode, as for the Xbox edition: msync, or Wine's plain synchronization once the Autopilot set it
+    # after msync failed to start (MH_SYNC=plain). The client that starts the game, and every command that joins it,
+    # use the same mode.
+    GAME_SYNC=msync; [ "${WINEMSYNC:-1}" = 1 ] || GAME_SYNC=none
     if [ -n "${MH_DRY_RUN:-}" ]; then
-        export -p | sed -n 's/^declare -x //p' | grep -E '^(CX_|WINE|D3DM_|MTL_|HB_|DYLD_|MVK_)' | sort
+        export -p | sed -n 's/^declare -x //p' | grep -E '^(CX_|WINE|D3DM_|MTL_|HB_|DYLD_|MVK_|BW_)' | sort
+        echo "sync: $GAME_SYNC"
         echo "run: $ENGINE/bin/wine '$STEAM_WIN' -silent -cef-disable-gpu -cef-disable-gpu-compositing -applaunch $APPID"
         echo "fallback: Steam silent on DXMT beside the game, then forzahorizon6.exe with SteamAppId=$APPID (strategy now: $(cat "$STRATEGY_FILE" 2>/dev/null || echo applaunch))"
         exit 0
@@ -444,12 +449,13 @@ cmd_play() {
         echo "Forza Horizon 6 is already running: waiting for it to close."
     else
         if [ "$(client_mode)" = window ]; then stop_client
-        elif ! client_env_current; then
-            # the game inherits the client's environment: an older one would give it the old sign-in (issue #21)
-            echo "== the running Steam client was started by an older MetalHorizon: restarting it with this version's settings"
+        elif ! client_env_current || { [ -n "$(client_pids)" ] && [ "$(live_sync)" != "$GAME_SYNC" ]; }; then
+            # the game inherits the client's environment: an older one would give it the old sign-in (issue #21), and
+            # one in the other sync mode would give it that mode
+            echo "== the running Steam client was started with other settings (an older MetalHorizon, or the other sync mode): restarting it"
             stop_client
         fi
-        end_leftovers msync
+        end_leftovers "$GAME_SYNC"
         mh_crash_to_log
         local strategy
         # Steam starts the game every time: only it hands the game its ticket. The second way (MetalHorizon starts the
@@ -470,12 +476,12 @@ cmd_play() {
             console_since | grep -a -E "AppID $APPID|LaunchApp|ShowInterstitials" | tail -15 | cut -c1-300 | sed 's/^/  | /'
             echo "== trying Steam once more, from a clean start"
             stop_client
-            end_leftovers msync
+            end_leftovers "$GAME_SYNC"
             sleep 3
             if play_applaunch; then echo applaunch > "$STRATEGY_FILE"; mh_tail_errors "$GAME_LOG"; return 0; fi
             echo "== Steam could not start the game itself: MetalHorizon starts it, with Steam running beside it"
             stop_client
-            end_leftovers msync
+            end_leftovers "$GAME_SYNC"
         fi
         local direct_from; : >> "$GAME_LOG"; direct_from=$(mh_size "$GAME_LOG")
         local direct_start; direct_start=$(date +%s)

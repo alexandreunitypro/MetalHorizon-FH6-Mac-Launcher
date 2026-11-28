@@ -66,8 +66,12 @@ struct Patient {
     var gameUpdate: GameUpdate? = nil
     var now = Date()
 
-    var plays: [RunRecord] { runs.filter { $0.kind == "play" || $0.kind == "steam-play" } }
+    var plays: [RunRecord] { runs.filter { GameRun.isGame($0.kind) } }
     var lastPlay: RunRecord? { plays.first }
+    /// The game's own log of this edition's newest Play.
+    var lastPlayLog: URL? {
+        LogStore.sessions().first { $0.kind == GameRun.kind(for: setup.edition) }?.directory.appendingPathComponent("game.log")
+    }
     /// How many of the last `last` Play runs show a finding.
     func playsWith(_ id: String, last: Int = 5) -> Int { plays.prefix(last).filter { $0.findings.contains(id) }.count }
     /// The newest run of any kind shows a finding (and it is recent).
@@ -79,9 +83,8 @@ struct Patient {
 
     /// Lines matching a pattern in the newest run's two logs (0 without a recent run).
     func newestLogs(match pattern: String) -> Int {
-        guard let newest = LogStore.sessions().first(where: { s in
-            setup.edition == .steam ? s.kind.hasPrefix("steam") : !s.kind.hasPrefix("steam")
-        }), now.timeIntervalSince(newest.date) < 6 * 3600 else { return 0 }
+        guard let newest = LogStore.sessions().first(where: { GameRun.belongs($0.kind, to: setup.edition) }),
+              now.timeIntervalSince(newest.date) < 6 * 3600 else { return 0 }
         return Sys.count(of: pattern, in: newest.directory.appendingPathComponent("output.log"))
             + Sys.count(of: pattern, in: newest.directory.appendingPathComponent("game.log"))
     }
@@ -602,7 +605,7 @@ enum Doctor {
         Ailment(id: "shader-cache-errors", title: "The pipeline cache could not be read", moments: [.afterRun],
                 detect: { p in
                     guard p.lastPlay?.route == "native",
-                          Sys.count(of: "Failed to load pipeline|corrupt.*cache|cache.*corrupt", in: LogStore.sessions().first(where: { $0.kind == "play" })?.directory.appendingPathComponent("game.log")) > 0
+                          Sys.count(of: "Failed to load pipeline|corrupt.*cache|cache.*corrupt", in: p.lastPlayLog) > 0
                     else { return nil }
                     return "vkd3d-proton found its pipeline cache unreadable."
                 },
@@ -613,7 +616,7 @@ enum Doctor {
         Ailment(id: "controllers-crash", title: "The game stopped in the controllers' code", moments: [.afterRun],
                 detect: { p in
                     guard let last = p.lastPlay, !last.userStopped, last.exitCode != 0,
-                          Sys.count(of: "gameinput\\.dll|GameInput.*(fault|exception)", in: LogStore.sessions().first(where: { $0.kind == "play" })?.directory.appendingPathComponent("game.log")) > 0
+                          Sys.count(of: "gameinput\\.dll|GameInput.*(fault|exception)", in: p.lastPlayLog) > 0
                     else { return nil }
                     return "The crash points at GameInput, the controllers' layer."
                 },
@@ -632,7 +635,7 @@ enum Doctor {
         Ailment(id: "prefix-damaged", title: "The Wine prefix is damaged", moments: [.afterRun],
                 detect: { p in
                     guard let last = p.lastPlay, last.exitCode != 0,
-                          Sys.count(of: "could not load kernel32|failed to initialize|c0000135|wineboot failed", in: LogStore.sessions().first(where: { $0.kind == "play" })?.directory.appendingPathComponent("game.log")) > 0
+                          Sys.count(of: "could not load kernel32|failed to initialize|c0000135|wineboot failed", in: p.lastPlayLog) > 0
                     else { return nil }
                     return "Wine could not start its own programs in the game's prefix."
                 },
@@ -643,6 +646,13 @@ enum Doctor {
                     var env = ["WINEPREFIX": prefix, "WINEDEBUG": "-all"]
                     if native { env["DYLD_FALLBACK_LIBRARY_PATH"] = NativeEngine.directory + "/frameworks" }
                     else { env["DYLD_LIBRARY_PATH"] = engine + "/lib"; env["CX_ROOT"] = engine }
+                    // the Steam client shares the prefix: stopped its own way (it keeps its sign-in), and the prefix
+                    // rebuilt with sync off, as the Steam script creates it
+                    if p.setup.edition == .steam,
+                       let script = Bundle.main.resourceURL?.appendingPathComponent("metalhorizon-steam.sh") {
+                        Sys.run("/bin/bash", [script.path, "stop"], env: p.setup.steamEnvironment(), timeout: 60)
+                        env["WINEMSYNC"] = "0"; env["WINEESYNC"] = "0"
+                    }
                     Sys.run(engine + "/bin/wine", ["wineboot", "-u"], env: env, timeout: 180)
                     return "wineboot -u rebuilt the prefix's system files; the saves were not touched."
                 }] }),

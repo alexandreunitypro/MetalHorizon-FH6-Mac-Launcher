@@ -197,7 +197,7 @@ struct LauncherView: View {
                 .textSelection(.enabled)
                 .animation(nil, value: model.status)
 
-            if (model.edition == .xbox || model.edition == .localExe) && !model.routeDecision.reason.isEmpty {
+            if !model.routeDecision.reason.isEmpty {
                 EngineLine(decision: model.routeDecision)
             }
         }

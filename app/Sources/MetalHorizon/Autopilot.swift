@@ -95,6 +95,20 @@ struct AfterRunDecision {
 }
 
 enum Autopilot {
+    /// What the after-run rules may do for an edition. Every edition's game gets the same repairs (MetalFX off after an
+    /// early engine stop, plain sync after an msync failure, the shim rebuilt, one automatic relaunch). Steam runs on its
+    /// own engine build and only on D3DMetal: its runs neither move the game to the native engine nor count in the
+    /// engines' health, which the Xbox and Local editions share (same engines, same Mac).
+    struct Policy: Equatable {
+        var canSwitchEngine: Bool
+        var recordsHealth: Bool
+
+        init(edition: Edition) {
+            canSwitchEngine = edition != .steam
+            recordsHealth = edition != .steam
+        }
+    }
+
     /// The rules, applied to a run that just ended. `health` is updated in place (and saved by the caller).
     /// `alreadyRelaunched`: the Play click already got its one automatic relaunch.
     static func afterRun(_ run: RunOutcome, health: inout RouteHealth, nativeAvailable: Bool, facts: MachineFacts,

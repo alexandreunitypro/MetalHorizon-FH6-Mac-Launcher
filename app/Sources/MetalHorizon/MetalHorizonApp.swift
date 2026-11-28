@@ -547,9 +547,7 @@ final class LauncherModel: ObservableObject {
         let account = accountSaved
         let patient = await Task.detached(priority: .userInitiated) { () -> Patient in
             let edition = current.edition
-            let runs = LogStore.sessions().filter { s in
-                edition == .steam ? s.kind.hasPrefix("steam") : !s.kind.hasPrefix("steam")
-            }.prefix(12).map(RunRecord.init)
+            let runs = LogStore.sessions().filter { GameRun.belongs($0.kind, to: edition) }.prefix(12).map(RunRecord.init)
             let location = Diagnostics.appLocation
             let needsNetwork = (moment == .beforePlay || moment == .afterAction) && edition == .xbox
             let net = needsNetwork ? Sys.reachMicrosoft() : (online: true, skew: nil)
@@ -561,7 +559,8 @@ final class LauncherModel: ObservableObject {
                            serviceRunning: Sys.pgrep("xodus-service"),
                            serviceSocket: fileExists("/private/tmp/xodus-runtime-test/xodus.sock"),
                            accountSaved: account, rosetta: Diagnostics.rosettaInstalled,
-                           freeBytes: Diagnostics.freeSpace(at: edition == .steam ? current.steamPrefixPath : current.gameDirectory),
+                           freeBytes: Diagnostics.freeSpace(at: edition == .steam ? current.steamPrefixPath
+                                                             : edition == .localExe ? current.customGameDirectory : current.gameDirectory),
                            appTranslocated: location.translocated, appQuarantined: location.quarantined,
                            appPath: Bundle.main.bundlePath,
                            online: needsNetwork ? net.online : nil, clockSkew: net.skew,
@@ -1139,6 +1138,32 @@ final class LauncherModel: ObservableObject {
             if !setup.componentsReady(for: wanted) || !setup.componentsReady || (edition == .steam && !setup.readyToPlay) {
                 await installComponents()
             }
+            // The Doctor before Play, on every edition: what it can repair, repaired (its Steam checks among them). For
+            // the Xbox edition also the network, which the licence needs at every start (a Game Pass lease even more):
+            // a minute of waiting for it rather than a failed start. Steam and Local have no such blocker.
+            activity = .preparing
+            let exam = await examine(.beforePlay)
+            if edition == .xbox && exam.blocker == "offline" {
+                var online = false
+                for second in stride(from: 60, to: 0, by: -5) {
+                    status = "Waiting for the network (\(second) s): Microsoft checks the game's licence at every start."
+                    try? await Task.sleep(nanoseconds: 5_000_000_000)
+                    online = await Task.detached { Sys.reachMicrosoft().online }.value
+                    if online { break }
+                }
+                if !online {
+                    activity = .idle
+                    status = "No connection to Microsoft's licence server, so the game cannot start. Connect to the internet and press Play."
+                    return
+                }
+            }
+            if edition == .xbox && exam.blocker == "account" {
+                activity = .idle
+                signInExpired = true
+                status = lastAccountProblem
+                return
+            }
+            activity = .idle
             if edition == .localExe {
                 // the local Forza Horizon 6 gets the full stack and the Autopilot repairs (in startGame), on the same
                 // route as the Xbox edition, but no account, no download and no licence service: its copy brings those.
@@ -1164,31 +1189,6 @@ final class LauncherModel: ObservableObject {
                 startGame(route: .d3dmetal)
                 return
             }
-            // The Doctor before Play: what it can repair, repaired; and the network, which the licence needs at
-            // every start (a Game Pass lease even more): a minute of waiting for it rather than a failed start.
-            activity = .preparing
-            let exam = await examine(.beforePlay)
-            if exam.blocker == "offline" {
-                var online = false
-                for second in stride(from: 60, to: 0, by: -5) {
-                    status = "Waiting for the network (\(second) s): Microsoft checks the game's licence at every start."
-                    try? await Task.sleep(nanoseconds: 5_000_000_000)
-                    online = await Task.detached { Sys.reachMicrosoft().online }.value
-                    if online { break }
-                }
-                if !online {
-                    activity = .idle
-                    status = "No connection to Microsoft's licence server, so the game cannot start. Connect to the internet and press Play."
-                    return
-                }
-            }
-            if exam.blocker == "account" {
-                activity = .idle
-                signInExpired = true
-                status = lastAccountProblem
-                return
-            }
-            activity = .idle
             var route = setup.routeDecision().route
             if route == .native && !setup.componentsReady(for: .native) { route = .d3dmetal }
             guard setup.gameCheck.ok, setup.componentsReady(for: route) else {
@@ -1216,7 +1216,7 @@ final class LauncherModel: ObservableObject {
             run(executable: URL(fileURLWithPath: "/bin/bash"),
                 arguments: [resources.appendingPathComponent("metalhorizon-custom.sh").path],
                 environment: setup.customExeEnvironment(resources: resources, gameInput: gameInput, route: route),
-                activity: .game, statusText: playing, logName: "custom") { code in
+                activity: .game, statusText: playing, logName: GameRun.kind(for: .localExe)) { code in
                 code == 0 ? "Game closed." : "The game stopped (error \(code)). What to do shows under the button."
             }
             return
@@ -1371,15 +1371,17 @@ final class LauncherModel: ObservableObject {
                 // The Autopilot reads the run: it records how the engine fared, changes what it must, and may start
                 // the game again once, on the engine the next Play would use.
                 var relaunch: ResolvedRoute?
-                if logName == "play", let route {
+                let gameRun = GameRun.isGame(logName)
+                if gameRun, let route {
                     let outcome = RunOutcome(route: route, exitCode: code, duration: duration, findings: self.findings,
                                              userStopped: self.userStoppedRun, options: (self.metalFX, self.maxFPS))
                     var health = RouteHealth.load()
+                    let policy = Autopilot.Policy(edition: self.edition)
                     let decision = Autopilot.afterRun(outcome, health: &health,
-                                                      nativeAvailable: NativeEngine.filesPresent && NativeEngine.loaderPresent,
+                                                      nativeAvailable: policy.canSwitchEngine && NativeEngine.filesPresent && NativeEngine.loaderPresent,
                                                       facts: .current, preference: self.engineRoute,
                                                       alreadyRelaunched: self.relaunchedThisPlay)
-                    health.save()
+                    if policy.recordsHealth { health.save() }
                     decision.repairs.forEach(RepairLog.record)
                     if decision.disableMetalFX { self.metalFX = false }
                     if decision.syncOff { self.plainSync = true }
@@ -1394,8 +1396,8 @@ final class LauncherModel: ObservableObject {
                 }
                 self.runRoute = nil
                 // the Doctor reads the run too (caches, memory, the prefix, the service...), before any relaunch
-                let failedAction = logName != "play" && logName != "steam-play" && code != 0
-                if logName == "play" || logName == "steam-play" || failedAction {
+                let failedAction = !gameRun && code != 0
+                if gameRun || failedAction {
                     Task { await self.examine(failedAction ? .afterAction : .afterRun) }
                 }
                 if let next = relaunch {
@@ -1405,12 +1407,11 @@ final class LauncherModel: ObservableObject {
                         guard let self, !self.isBusy else { return }
                         self.startGame(route: next)
                     }
-                } else if logName == "play" || logName == "steam-play",
-                   let info = LogStore.sessions().first(where: { $0.id == newSession.id }) {
+                } else if gameRun, let info = LogStore.sessions().first(where: { $0.id == newSession.id }) {
                     if let report = CrashReport.make(info, edition: self.edition) { self.offerCrashReport(report) }
                     else { self.offerFeedback(after: info) }
                 }
-                if logName == "play" || logName == "steam-play" { PlayTotals.add(seconds: Int(duration)) }
+                if gameRun { PlayTotals.add(seconds: Int(duration)) }
                 self.refreshSavedAccountStatus()
                 self.refreshChecks()
                 self.refreshSteamStatus()
@@ -1432,9 +1433,7 @@ final class LauncherModel: ObservableObject {
     /// The last session's logs and findings, when the app opens.
     private func showLastSession() {
         // the last run of this edition: a Steam run's problems do not belong under the Xbox edition, nor the reverse
-        let mine = LogStore.sessions().first { session in
-            edition == .steam ? session.kind.hasPrefix("steam") : !session.kind.hasPrefix("steam")
-        }
+        let mine = LogStore.sessions().first { GameRun.belongs($0.kind, to: edition) }
         guard let last = mine else { lastSessionURLs = nil; findings = []; outputTail.reset(nil); gameTail.reset(nil); logLines = []; return }
         let output = last.directory.appendingPathComponent("output.log")
         let game = last.directory.appendingPathComponent("game.log")
@@ -1531,7 +1530,7 @@ final class LauncherModel: ObservableObject {
 
     /// Tools › Rate the Last Game…
     func rateLastGame() {
-        guard let session = LogStore.sessions().first(where: { $0.kind == "play" || $0.kind == "steam-play" }) else {
+        guard let session = LogStore.sessions().first(where: { GameRun.isGame($0.kind) }) else {
             status = "No game run yet."
             return
         }
@@ -1540,7 +1539,7 @@ final class LauncherModel: ObservableObject {
 
     /// Tools › Report a Problem… (and Help): at any time, about the last run if there is one.
     func reportProblem() {
-        feedback = FeedbackRequest(kind: .problem, session: LogStore.sessions().first { $0.kind == "play" || $0.kind == "steam-play" })
+        feedback = FeedbackRequest(kind: .problem, session: LogStore.sessions().first { GameRun.isGame($0.kind) })
     }
 
     func sendFeedback(_ request: FeedbackRequest, answers: FeedbackAnswers, choice: FeedbackChoice) {
@@ -1606,7 +1605,7 @@ final class LauncherModel: ObservableObject {
 
     /// Tools › Send the Last Crash Report…: the newest play run, even if it was dismissed before.
     func showLastCrashReport() {
-        guard let session = LogStore.sessions().first(where: { $0.kind == "play" || $0.kind == "steam-play" }) else {
+        guard let session = LogStore.sessions().first(where: { GameRun.isGame($0.kind) }) else {
             status = "No game run yet."
             return
         }

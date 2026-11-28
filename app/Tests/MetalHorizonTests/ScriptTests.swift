@@ -143,6 +143,25 @@ final class ScriptTests: XCTestCase {
         XCTAssertTrue(status.engine32bit)
     }
 
+    /// The Autopilot's plain-sync fallback reaches the Steam edition: the game and the client that starts it leave msync,
+    /// as the Xbox edition's game does.
+    func testSteamPlayFollowsThePlainSyncFallback() throws {
+        var env = try fakeComponents(i386: true)
+        env.merge(["MH_PREFIX": root.appendingPathComponent("Steam prefix").path, "MH_DRY_RUN": "1"]) { _, b in b }
+        try touch("Steam prefix/drive_c/Program Files (x86)/Steam/steam.exe")
+        try touch("Steam prefix/drive_c/Program Files (x86)/Steam/steamapps/appmanifest_2483190.acf",
+                  contents: "\"AppState\"\n{\n\t\"StateFlags\"\t\t\"4\"\n}\n")
+        var (code, out) = try run("metalhorizon-steam.sh", ["play"], env: env)
+        XCTAssertEqual(code, 0, out)
+        XCTAssertTrue(out.contains("sync: msync") && out.contains("WINEMSYNC=\"1\""), out)
+        env["MH_SYNC"] = "plain"
+        env["BW_PACER"] = "auto"
+        (code, out) = try run("metalhorizon-steam.sh", ["play"], env: env)
+        XCTAssertEqual(code, 0, out)
+        XCTAssertTrue(out.contains("sync: none") && out.contains("WINEMSYNC=\"0\""), out)
+        XCTAssertTrue(out.contains("BW_PACER=\"auto\""), "the Rosetta line's pacer reaches the Steam game: \(out)")
+    }
+
     /// Open with MH_STEAM_URL hands Steam its own install link for the game; anything but a steam:// link is dropped.
     /// Issue #27: on Steam, a game process that hands over to another and a Neural Engine line that reaches the log
     /// only after the game is gone still get the relaunch; the budget stops at MH_RETRIES.

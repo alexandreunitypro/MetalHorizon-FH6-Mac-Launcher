@@ -61,7 +61,7 @@ struct CrashReport: Identifiable {
     static func pending(edition: Edition) -> CrashReport? {
         guard mode != .never else { return nil }
         let handled = Set(settingsStore().stringArray(forKey: reportedKey) ?? [])
-        guard let session = LogStore.sessions().first(where: { $0.kind == "play" || $0.kind == "steam-play" }),
+        guard let session = LogStore.sessions().first(where: { GameRun.isGame($0.kind) }),
               !handled.contains(session.id),
               Date().timeIntervalSince(session.date) < 14 * 86_400 else { return nil }
         return make(session, edition: edition)

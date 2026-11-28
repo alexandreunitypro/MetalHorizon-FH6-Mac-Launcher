@@ -249,7 +249,7 @@ enum MCPServer {
              description: "The newest game run that crashed, as the developer receives it: the error message (Wine's exception line and backtrace, a macOS crash report, or what stopped the run), what MetalHorizon recognized, the versions (app, engine series, D3DMetal, game build, macOS, chip) and the options. Secrets removed.",
              handler: { _ in
                  let setup = Setup.load()
-                 guard let session = LogStore.sessions().first(where: { $0.kind == "play" || $0.kind == "steam-play" }) else {
+                 guard let session = LogStore.sessions().first(where: { GameRun.isGame($0.kind) }) else {
                      return "No game run yet."
                  }
                  guard let report = CrashReport.make(session, edition: setup.edition) else {
