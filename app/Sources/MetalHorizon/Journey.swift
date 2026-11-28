@@ -24,9 +24,7 @@ struct NextStep {
 
 extension LauncherModel {
     /// The engine the next Play uses is installed (the native one, or Blackwell Engine with D3DMetal and the shim).
-    private var componentsDone: Bool {
-        (edition == .xbox || edition == .localExe) && routeDecision.route == .native ? setup.componentsReady(for: .native) : setup.componentsReady
-    }
+    private var componentsDone: Bool { setup.componentsReady }
 
     /// Steam is signed in once and the game is in its library, fully downloaded.
     private var steamLibraryDone: Bool { setup.steam.signedInOnce && setup.steamGameCheck.ok }
@@ -64,8 +62,12 @@ extension LauncherModel {
         case .localExe: quit = tr("Close the program's window or use its own quit menu.")
         }
         if !componentsDone {
+            guard MachineFacts.current.nativeSupported else {
+                return NextStep(action: .installComponents, title: tr("Needs macOS 27"), symbol: "exclamationmark.triangle",
+                                hint: tr("MetalHorizon runs the game on Blackwell Engine Native, which needs an Apple silicon Mac with macOS 27."))
+            }
             return NextStep(action: .installComponents, title: tr("Install the Engine"), symbol: "arrow.down.circle",
-                            hint: tr("Blackwell Engine and Apple's D3DMetal, set up by MetalHorizon. Nothing to download by hand."))
+                            hint: tr("Blackwell Engine Native, set up by MetalHorizon. Nothing to download by hand."))
         }
         switch edition {
         case .xbox:

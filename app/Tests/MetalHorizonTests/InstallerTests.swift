@@ -52,10 +52,6 @@ final class InstallerTests: XCTestCase {
 
         // the shim
         try Installer.prepareShim(engine: installedEngineDirectory, d3dmetal: installedD3DMetalDirectory)
-        let setup = Setup(gameDirectory: "", engineDirectory: "", d3dmetalDirectory: "", metalHUD: false)
-        XCTAssertTrue(setup.shimReady)
-        XCTAssertTrue(setup.engineCheck.ok, setup.engineCheck.text)
-        XCTAssertTrue(setup.d3dmetalCheck.ok, setup.d3dmetalCheck.text)
         let apple = [UInt8](try Data(contentsOf: URL(fileURLWithPath: installedD3DMetalDirectory + "/wine/x86_64-windows/d3d12.dll")))
         let copy = [UInt8](try Data(contentsOf: URL(fileURLWithPath: shimDirectory + "/x86_64-windows/apd12.dll")))
         let at = try XCTUnwrap(PEFile.exportNameOffset(copy))
@@ -63,58 +59,6 @@ final class InstallerTests: XCTestCase {
         XCTAssertEqual(String(decoding: apple[at..<at + 9], as: UTF8.self), "d3d12.dll", "Apple's own file is untouched")
         XCTAssertEqual(zip(apple, copy).filter { $0 != $1 }.count, 2, "only the export name differs (d3 -> ap)")
         XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: shimDirectory + "/x86_64-unix/apd12.so"), unixHalf)
-
-        // Play's dry run with these folders: no STOP, no CrossOver anywhere
-        // the dry run starts nothing: a game folder with an empty forzahorizon6.exe is enough
-        let game = Self.root.appendingPathComponent("FH6").path
-        try FileManager.default.createDirectory(atPath: game, withIntermediateDirectories: true)
-        FileManager.default.createFile(atPath: game + "/forzahorizon6.exe", contents: Data())
-        FileManager.default.createFile(atPath: game + "/.xodus-streaming.msixvc", contents: Data())
-        let script = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Resources/metalhorizon-play.sh")
-        var env = Setup(gameDirectory: game, metalHUD: false).playEnvironment(resources: URL(fileURLWithPath: "/usr/bin"))
-        env["MH_DRY_RUN"] = "1"
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/bin/bash")
-        task.arguments = [script.path]
-        task.environment = env.merging(["PATH": "/usr/bin:/bin", "HOME": NSHomeDirectory()]) { a, _ in a }
-        let pipe = Pipe()
-        task.standardOutput = pipe
-        task.standardError = pipe
-        try task.run()
-        let out = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        task.waitUntilExit()
-        XCTAssertEqual(task.terminationStatus, 0, out)
-        XCTAssertFalse(out.contains("STOP"), out)
-        XCTAssertFalse(out.lowercased().contains("crossover"), out)
-        XCTAssertTrue(out.contains("HB_D3D12_REAL=\"Z:" + shimDirectory + "/x86_64-windows/apd12.dll\""), out)
-    }
-
-    /// The Steam variant installs beside the Xbox one, with what Steam needs: the 32-bit half and DXMT.
-    func testInstallSteamEngine() async throws {
-        let steam = try XCTUnwrap(try components()["engine-steam"])
-        let local = ProcessInfo.processInfo.environment["MH_COMPONENTS_DIR"].map { URL(fileURLWithPath: $0) }
-        let name = URL(string: steam.url)!.lastPathComponent
-        if ProcessInfo.processInfo.environment["MH_TEST_DOWNLOAD"] == nil {
-            // the Steam tarball is made in its own work folder; the test reads it from there
-            let built = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("BlackwellEngine-build-steam/\(name)")
-            guard let local, fileExists(built.path) || fileExists(local.appendingPathComponent(name).path) else {
-                throw XCTSkip("\(name) is not built on this Mac")
-            }
-            if !fileExists(local.appendingPathComponent(name).path) {
-                setenv("MH_COMPONENTS_DIR", built.deletingLastPathComponent().path, 1)
-            }
-        }
-        defer { if let local { setenv("MH_COMPONENTS_DIR", local.path, 1) } }
-        try await Installer.install(steam, confirm: { _ in false }, progress: { _, _ in })
-        XCTAssertTrue(steam.isInstalled)
-        let setup = Setup(edition: .steam)
-        XCTAssertEqual(setup.engine, installedSteamEngineDirectory)
-        XCTAssertTrue(fileExists(installedSteamEngineDirectory + "/lib/wine/i386-windows/ntdll.dll"))
-        XCTAssertTrue(fileExists(installedSteamEngineDirectory + "/renderers/dxmt/wine/x86_64-windows/dxgi.dll"))
-        XCTAssertTrue(fileExists(installedSteamEngineDirectory + "/lib/libSDL2-2.0.0.dylib"))
-        XCTAssertTrue(setup.engineCheck.ok, setup.engineCheck.text)
-        XCTAssertNil(setup.engineCheck.fix, setup.engineCheck.fix ?? "")
     }
 
     /// The native engine as users get it: Highball's release zip (its signed WineLoader.app, signature checked) and the
@@ -147,7 +91,7 @@ final class InstallerTests: XCTestCase {
         try FileManager.default.removeItem(atPath: NativeEngine.unixLoaderLink)
         try FileManager.default.createSymbolicLink(atPath: NativeEngine.unixLoaderLink, withDestinationPath: "/nowhere/wine")
         XCTAssertFalse(NativeEngine.linked)
-        let repairs = Autopilot.beforePlay(setup: Setup(edition: .xbox, gameDirectory: "/nonexistent"), route: .native)
+        let repairs = Autopilot.beforePlay(setup: Setup(edition: .xbox, gameDirectory: "/nonexistent"))
         XCTAssertTrue(NativeEngine.linked)
         XCTAssertTrue(repairs.contains { $0.title.contains("loader link repaired") })
     }

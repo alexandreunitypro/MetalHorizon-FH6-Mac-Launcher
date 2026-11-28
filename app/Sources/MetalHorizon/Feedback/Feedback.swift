@@ -135,8 +135,6 @@ enum FeedbackReport {
                      session: SessionInfo?, setup: Setup, crash: CrashReport? = nil, now: Date = Date()) -> [String: Any] {
         let iso = ISO8601DateFormatter()
         let machine = Diagnostics.report(setup)
-        let engineRecord = FileManager.default.contents(atPath: setup.engine + "/metalhorizon.json")
-            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
         let frameGeneration = FrameGenerationSettings.load()
         var report: [String: Any] = [
             "schema": 1,
@@ -148,8 +146,8 @@ enum FeedbackReport {
                     "language": Bundle.main.preferredLocalizations.first ?? "en", "engine_channel": setup.engineChannel.rawValue],
             "mac": ["macos": machine["macos"] ?? "", "chip": machine["chip"] ?? "", "model": machine["model"] ?? "",
                     "memory_gb": machine["memory_gb"] ?? 0, "rosetta": machine["rosetta"] ?? false],
-            "engine": ["name": engineRecord["name"] ?? "", "version": engineRecord["version"] ?? "",
-                       "rosetta_line": setup.rosettaLineInEngine, "route_preference": setup.engineRoute.rawValue],
+            "engine": ["name": "Blackwell Engine Native", "version": setup.engineVersion,
+                       "route": ResolvedRoute.native.rawValue],
             "game": ["version": CrashReport.gameVersion(edition: setup.edition)],
             "options": ["hud": setup.metalHUD, "metalfx": setup.metalFX, "max_fps": setup.maxFPS,
                         "controllers": setup.controllerMode.rawValue, "plain_sync": setup.plainSync,

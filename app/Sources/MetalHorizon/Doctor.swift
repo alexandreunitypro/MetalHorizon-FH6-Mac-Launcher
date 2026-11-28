@@ -237,38 +237,15 @@ enum Doctor {
     // MARK: Components
 
     static var components: [Ailment] {[
-        Ailment(id: "engine-files-missing", title: "Blackwell Engine is damaged", moments: setupMoments,
-                detect: { p in
-                    let id = p.setup.edition == .steam ? "engine-steam" : "engine"
-                    guard p.setup.engineDirectory.isEmpty, let c = Component.named(id), c.isInstalled,
-                          !fileExists(p.setup.engine + "/bin/wine") || !fileExists(p.setup.engine + "/lib/wine/x86_64-unix/ntdll.so")
-                    else { return nil }
+        Ailment(id: "engine-files-missing", title: "Blackwell Engine Native is damaged", moments: setupMoments,
+                detect: { _ in
+                    guard let c = Component.named("engine-native"), c.isInstalled, !NativeEngine.filesPresent else { return nil }
                     return "Its files are missing although it was installed (something deleted part of it)."
                 },
-                treatments: { p, a in [.automatic(title: "Blackwell Engine reinstalled") {
-                    let id = p.setup.edition == .steam ? "engine-steam" : "engine"
-                    Component.named(id)?.forget()
-                    try await a.installComponent(id)
+                treatments: { _, a in [.automatic(title: "Blackwell Engine Native reinstalled") {
+                    Component.named("engine-native")?.forget()
+                    try await a.installComponent("engine-native")
                     return "It was installed again from its release (or the copy already on this Mac)."
-                }] }),
-        Ailment(id: "d3dmetal-files-missing", title: "D3DMetal is damaged", moments: setupMoments,
-                detect: { p in
-                    guard p.setup.d3dmetalDirectory.isEmpty, let c = Component.named("d3dmetal"), c.isInstalled,
-                          !fileExists(p.setup.d3dmetal + "/external/libd3dshared.dylib") else { return nil }
-                    return "Apple's D3DMetal is marked installed but its library is gone."
-                },
-                treatments: { _, a in [.automatic(title: "D3DMetal reinstalled") {
-                    Component.named("d3dmetal")?.forget()
-                    try await a.installComponent("d3dmetal")
-                    return "Installed again (Apple's licence is asked again)."
-                }] }),
-        Ailment(id: "shim-missing", title: "The DirectX 12 shim is missing", moments: setupMoments,
-                detect: { p in
-                    p.setup.engineCheck.ok && p.setup.d3dmetalCheck.ok && !p.setup.shimReady ? "The shim in front of D3DMetal is not assembled." : nil
-                },
-                treatments: { p, _ in [.automatic(title: "DirectX 12 shim assembled") {
-                    try Installer.prepareShim(engine: p.setup.engine, d3dmetal: p.setup.d3dmetal)
-                    return "Put together from the engine's shim and Apple's d3d12."
                 }] }),
         Ailment(id: "native-unlinked", title: "The native engine's loader link is broken", moments: setupMoments,
                 detect: { _ in
@@ -351,27 +328,6 @@ enum Doctor {
                     a.openURL(issuesURL.deletingLastPathComponent().appendingPathComponent("releases")); return "The releases page is open."
                 }] }),
         // (2026-11-28) no frame cap is set by default any more, small Macs included: the player picks one in Settings
-        Ailment(id: "rosetta-missing", title: "Rosetta is not installed", moments: setupMoments,
-                detect: { p in
-                    guard !p.rosetta else { return nil }
-                    let route = p.setup.routeDecision(facts: p.facts)
-                    return route.route == .d3dmetal || p.setup.edition == .steam
-                        ? "D3DMetal's engine runs under Rosetta, which this Mac does not have yet." : nil
-                },
-                treatments: { p, a in
-                    var list: [Treatment] = []
-                    if p.setup.edition == .xbox && p.facts.nativeSupported && p.setup.engineRoute != .native {
-                        list.append(.automatic(title: "The native engine runs the game") {
-                            a.setEngineRoute(.native)
-                            return "It needs no Rosetta. Settings › Graphics › Engine goes back to Automatic once Rosetta is installed."
-                        })
-                    }
-                    list.append(.oneClick(button: "Install Rosetta",
-                                          detail: "Apple's Rosetta installs with your Mac password (macOS asks for it, not MetalHorizon).") {
-                        Sys.installRosetta()
-                    })
-                    return list
-                }),
     ]}
 
     // MARK: Xbox account, licence and service
@@ -554,30 +510,6 @@ enum Doctor {
     // MARK: Runs
 
     static var runtime: [Ailment] {[
-        Ailment(id: "ane-repeated", title: "D3DMetal's Neural Engine failure keeps coming back", moments: [.afterRun],
-                detect: { p in
-                    guard p.setup.edition == .xbox, p.setup.engineRoute == .automatic, p.facts.nativeSupported,
-                          p.playsWith("ane-init") >= 3 else { return nil }
-                    return "D3DMetal stopped at start-up on the Neural Engine in \(p.playsWith("ane-init")) of the last runs."
-                },
-                treatments: { _, _ in [.automatic(title: "The native engine takes over") {
-                    var h = RouteHealth.load()
-                    h.bench(.d3dmetal, for: 3 * 86_400, reason: "D3DMetal kept failing on the Neural Engine at start-up; the native engine, which does not use it, runs the game.")
-                    h.clearBench(.native); h.save()
-                    return "The native engine does not use D3DMetal's Neural Engine model."
-                }] }),
-        Ailment(id: "gpu-refused-repeated", title: "The game keeps refusing D3DMetal's graphics card", moments: [.afterRun],
-                detect: { p in
-                    guard p.setup.edition == .xbox, p.facts.nativeSupported, p.setup.engineRoute == .automatic,
-                          p.playsWith("fh205") + p.playsWith("fhe21") >= 2 else { return nil }
-                    return "FH205 / FHE21 came back after the shim was rebuilt."
-                },
-                treatments: { _, _ in [.automatic(title: "The native engine takes over") {
-                    var h = RouteHealth.load()
-                    h.bench(.d3dmetal, for: 3 * 86_400, reason: "The game kept refusing D3DMetal's card (FH205/FHE21); the native engine presents another GPU.")
-                    h.clearBench(.native); h.save()
-                    return "The native engine reports an Intel Arc through DXVK, which the game accepts."
-                }] }),
         Ailment(id: "out-of-memory", title: "macOS stopped the game for memory", moments: [.afterRun],
                 detect: { p in
                     guard let last = p.lastPlay, !last.userStopped,
@@ -598,8 +530,8 @@ enum Doctor {
         Ailment(id: "native-device-lost", title: "The graphics device was lost", moments: [.afterRun],
                 detect: { p in p.lastPlay?.findings.contains("native-device-lost") == true ? "vkd3d-proton lost its Vulkan device during the last run." : nil },
                 treatments: { p, _ in [.automatic(title: "Shader caches cleared") {
-                    Sys.trashContents(of: p.setup.nativePrefix + "/drive_c/metalhorizon/cache/vkd3d")
-                    Sys.trashContents(of: p.setup.nativePrefix + "/.mesa-cache")
+                    Sys.trashContents(of: p.setup.prefix + "/drive_c/metalhorizon/cache/vkd3d")
+                    Sys.trashContents(of: p.setup.prefix + "/.mesa-cache")
                     return "A damaged cache is a common cause; they fill again on the next start."
                 }] }),
         Ailment(id: "shader-cache-errors", title: "The pipeline cache could not be read", moments: [.afterRun],
@@ -610,7 +542,7 @@ enum Doctor {
                     return "vkd3d-proton found its pipeline cache unreadable."
                 },
                 treatments: { p, _ in [.automatic(title: "Pipeline cache rebuilt") {
-                    Sys.trashContents(of: p.setup.nativePrefix + "/drive_c/metalhorizon/cache/vkd3d")
+                    Sys.trashContents(of: p.setup.prefix + "/drive_c/metalhorizon/cache/vkd3d")
                     return "It fills again on the next start."
                 }] }),
         Ailment(id: "controllers-crash", title: "The game stopped in the controllers' code", moments: [.afterRun],
@@ -642,7 +574,7 @@ enum Doctor {
                 treatments: { p, _ in [.automatic(title: "Wine prefix updated") {
                     let native = p.lastPlay?.route == "native"
                     let engine = native ? NativeEngine.engine : p.setup.engine
-                    let prefix = native ? p.setup.nativePrefix : p.setup.prefix
+                    let prefix = native ? p.setup.prefix : p.setup.prefix
                     var env = ["WINEPREFIX": prefix, "WINEDEBUG": "-all"]
                     if native { env["DYLD_FALLBACK_LIBRARY_PATH"] = NativeEngine.directory + "/frameworks" }
                     else { env["DYLD_LIBRARY_PATH"] = engine + "/lib"; env["CX_ROOT"] = engine }
@@ -704,7 +636,7 @@ enum Doctor {
                     return "\(gb) GB free where the game is."
                 },
                 treatments: { p, _ in [.automatic(title: "MetalHorizon's own leftovers cleared") {
-                    let freed = Sys.cleanOwnLeftovers(keepSessions: 10, nativePrefix: p.setup.nativePrefix)
+                    let freed = Sys.cleanOwnLeftovers(keepSessions: 10, nativePrefix: p.setup.prefix)
                     return "\(freed / 1_000_000) MB of old downloads, logs and shader caches went to the Trash. The game needs about 20 GB free to play."
                 }, .explain] }),
     ]}

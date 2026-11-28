@@ -314,13 +314,11 @@ enum Diagnostics {
         let os = ProcessInfo.processInfo.operatingSystemVersion
         let osText = "macOS \(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"
         items.append(PreflightItem(id: "macos", title: "macOS", check: os.majorVersion >= 27 ? Check(ok: true, text: osText)
-            : Check(ok: false, text: osText, fix: "Forza Horizon 6 needs macOS 27: D3DMetal 4's DirectX 12 barriers are not in older versions.")))
-        items.append(PreflightItem(id: "rosetta", title: "Rosetta", check: rosettaInstalled ? Check(ok: true, text: "installed")
-            : Check(ok: false, text: "not installed", fix: "Run in Terminal: softwareupdate --install-rosetta --agree-to-license")))
+            : Check(ok: false, text: osText, fix: "MetalHorizon runs the game on Blackwell Engine Native, which needs an Apple silicon Mac with macOS 27.")))
         let memoryGB = Int(ProcessInfo.processInfo.physicalMemory / 1_073_741_824)
         items.append(PreflightItem(id: "memory", title: "Memory", check: memoryGB >= 16 ? Check(ok: true, text: "\(memoryGB) GB")
             : Check(ok: true, text: "\(memoryGB) GB", fix: memoryGB < 12
-                ? "8 GB is very likely too little for Forza Horizon 6 under Rosetta: expect it to close or freeze. Quit every other app."
+                ? "8 GB is very likely too little for Forza Horizon 6: expect it to close or freeze. Quit every other app."
                 : "Below 16 GB the game is likely to stutter: use low texture settings and quit other apps.")))
         let location = appLocation
         if location.translocated {
@@ -385,8 +383,7 @@ enum Diagnostics {
             if let fix = check.fix { r["fix"] = fix }
             return r
         }
-        var checks = [row("game", setup.gameCheck), row("engine", setup.engineCheck), row("d3dmetal", setup.d3dmetalCheck),
-                      row("shim", setup.shimReady ? Check(ok: true, text: "assembled") : Check(ok: false, text: "not assembled"))]
+        var checks = [row("game", setup.gameCheck), row("engine", setup.engineCheck)]
         if setup.edition == .steam { checks.append(row("steam client", setup.steamClientCheck)) }
         return [
             "app_version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev",
@@ -399,19 +396,16 @@ enum Diagnostics {
             "checks": checks,
             "preflight": preflight(setup).map { row($0.title, $0.check) },
             "components": Component.all().map { ["id": $0.id, "version": $0.version, "installed": $0.installedVersion ?? "no"] },
-            "options": ["metal_hud": setup.metalHUD, "controllers": setup.controllerMode.rawValue, "metalfx": setup.metalFX,
-                        "max_fps": setup.maxFPS, "auto_retry": setup.autoRetry, "engine_route": setup.engineRoute.rawValue,
-                        "plain_sync": setup.plainSync, "engine_channel": setup.engineChannel.rawValue,
-                        "beta_engine_in_use": setup.betaEngineInUse, "rosetta_line": setup.rosettaLineInEngine],
+            "options": ["metal_hud": setup.metalHUD, "controllers": setup.controllerMode.rawValue,
+                        "max_fps": setup.maxFPS, "auto_retry": setup.autoRetry],
             "engine": {
                 let facts = MachineFacts.current
                 let health = RouteHealth.load()
-                let decision = setup.routeDecision(facts: facts, health: health)
+                let decision = setup.routeDecision(facts: facts)
                 let native = NativeEngine.check(facts: facts)
                 return ["next_play": decision.route.rawValue, "reason": decision.reason,
                         "native": ["ok": native.ok, "detail": native.text, "loader_linked": NativeEngine.linked],
-                        "native_kept_aside": health.isBenched(.native), "native_failures_last_day": health.recentFailures(.native),
-                        "d3dmetal_failures_last_day": health.recentFailures(.d3dmetal)] as [String: Any]
+                        "native_failures_last_day": health.recentFailures(.native)] as [String: Any]
             }(),
             "recent_sessions": LogStore.sessions().prefix(8).map { s -> [String: Any] in
                 ["id": s.id, "kind": s.kind, "exit_code": s.exitCode as Any? ?? NSNull(), "findings": s.findings]

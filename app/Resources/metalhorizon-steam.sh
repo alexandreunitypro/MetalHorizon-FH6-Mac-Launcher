@@ -1,32 +1,35 @@
 #!/bin/bash
 # MetalHorizon and the Steam edition of Forza Horizon 6. One prefix holds Steam and the game, as on Windows: the
 # game needs the Steam client running beside it in the same prefix (without it, Highball measured, it closes after
-# about 12 s). Highball's recipe, which this follows (gauthierpiarrette/highball, Sources/HighballKit/SteamRestart.swift
-# and WineRunner.swift; highball-db recipes/launchers/steam.json):
-#   - Steam's own window cannot draw through D3DMetal (it stays black), so it opens with DXMT, and with sync off
-#     (its web views hang under msync).
-#   - Games run under msync, launched by a silent client: `steam.exe -silent -applaunch <appid>`. A game inherits
-#     the client's environment, so a client started for the window is stopped first.
-#   - Wine fixes the sync mode when a prefix's wineserver starts, and a process started with another mode dies
-#     ("msync_init Failed bootstrap_look_up"): every command joins the running server's mode.
+# about 12 s). It runs on Blackwell Engine Native, the one engine of every edition (Wine 11.18 for arm64, FEX for the
+# game's x86-64 code and Steam's 32-bit client, vkd3d-proton and DXVK on KosmicKrisp): no hitch every second. Following
+# Highball's recipe for its arm64 line (gauthierpiarrette/highball, SteamRestart.swift and WineRunner.swift;
+# highball-db recipes/launchers/steam.json; highball-engine patches-arm64/README, 0035), measured on this engine:
+#   - One environment for Steam and the game: the vkd3d-proton overlay carries DXVK's d3d11 and dxgi, which Steam's
+#     browser draws its window with, and there is no msync on this engine, so client and game never differ in mode.
+#   - Steam's browser (steamwebhelper.exe) cannot start its GPU process inside Chromium's sandbox under FEX: the
+#     registry gives it --no-sandbox --disable-gpu-sandbox (engine patch 0035, AppDefaults CommandLineAppend). Its GPU
+#     stays on: with --disable-gpu as well, its window stayed black (2026-11-28, M5 Pro, macOS 27.2).
+#   - The game is launched by a silent client: `steam.exe -silent -applaunch <appid>`, and inherits its environment.
 #   - Steam is stopped with its own -shutdown, never with wineserver -k, so it keeps its sign-in and its game.
-#   - Background starts use a plain subshell, never nohup: /usr/bin/nohup is protected by SIP, which drops
-#     DYLD_LIBRARY_PATH, and the engine then loses its own FreeType (no fonts, then a division by zero in Steam).
+#   - Background starts use a plain subshell, never nohup: /usr/bin/nohup is protected by SIP, which drops the DYLD
+#     variables the engine needs.
+#   - A game an earlier MetalHorizon installed in its Steam prefix (Rosetta engine) is cloned into this one at install
+#     (APFS: instant, no extra space, the original untouched), so Steam does not download it again.
 #
 #   bash metalhorizon-steam.sh prefix|install|open|play|stop|status
 # Variables (and the shared ones in metalhorizon-common.sh):
-#   MH_ENGINE         Blackwell Engine, Steam variant (32-bit half and renderers/dxmt)
-#   MH_PREFIX         the Steam prefix (MetalHorizon's own, ~/Library/Application Support/MetalHorizon/Steam, or a
-#                     bottle the player picked, such as a Highball one)
-#   MH_D3DMETAL, MH_SHIM   for play
+#   MH_NATIVE         Blackwell Engine Native (engine/, frameworks/, renderers/)
+#   MH_PREFIX         the Steam prefix on the native engine (~/Library/Application Support/MetalHorizon/Steam Native)
+#   MH_LEGACY_PREFIX  the earlier Steam prefix (Rosetta), read only: the game installed there is cloned at install
 #   MH_STEAM_APPID    default 2483190, Forza Horizon 6
 #   MH_LOGS, MH_GAME_LOG   where Steam's output goes (the game's output is Steam's: the game is its child)
 #   MH_WAIT_MINUTES   how long play waits for the game to appear (default 30: Steam may update first)
 set -u
 . "$(dirname "$0")/metalhorizon-common.sh"
 ACTION="${1:-status}"
-ENGINE="${MH_ENGINE:?}"; PREFIX="${MH_PREFIX:?}"; APPID="${MH_STEAM_APPID:-2483190}"
-D3DM="${MH_D3DMETAL:-}"; SHIM="${MH_SHIM:-}"
+NATIVE="${MH_NATIVE:?}"; ENGINE="$NATIVE/engine"; PREFIX="${MH_PREFIX:?}"; APPID="${MH_STEAM_APPID:-2483190}"
+LEGACY="${MH_LEGACY_PREFIX:-}"
 LOGS="${MH_LOGS:-$HOME/Library/Logs/MetalHorizon}"
 GAME_LOG="${MH_GAME_LOG:-$LOGS/steam-client.log}"
 STEAM_DIR="$PREFIX/drive_c/Program Files (x86)/Steam"
@@ -42,7 +45,6 @@ console_since() {
     if [ "$(stat -f %i "$STEAM_CONSOLE" 2>/dev/null)" != "$CONSOLE_INODE" ]; then cat "$STEAM_CONSOLE" 2>/dev/null
     else tail -c +"$((CONSOLE_FROM + 1))" "$STEAM_CONSOLE" 2>/dev/null; fi
 }
-DXMT="$ENGINE/renderers/dxmt/wine"
 SETUP="$HOME/Library/Application Support/MetalHorizon/Downloads/SteamSetup.exe"
 # Valve's own hosts for the same installer. cdn.steampowered.com is not among them: on some networks it lands on a
 # generic Akamai edge with the wrong certificate and the store's HTML (MetalHorizon issue, macOS 27.2, M4 Pro).
@@ -53,13 +55,28 @@ MIRRORS=(
     "https://cdn.fastly.steamstatic.com/client/installer/SteamSetup.exe"
 )
 
-[ -x "$ENGINE/bin/wine" ] || mh_fail "Blackwell Engine (Steam variant) is not installed ($ENGINE)"
+[ -e "$ENGINE/bin/wine" ] || mh_fail "the native engine's loader is not linked ($ENGINE/bin/wine): MetalHorizon repairs it before Play"
+[ -x "$ENGINE/bin/wine" ] || mh_fail "Blackwell Engine Native is not installed ($ENGINE)"
 case "$ACTION" in status) ;; *)
     [ -f "$ENGINE/lib/wine/i386-windows/ntdll.dll" ] \
-        || mh_fail "this engine has no 32-bit half, and Steam is a 32-bit program: install Blackwell Engine Steam 1.1 or later" ;;
+        || mh_fail "this engine has no 32-bit half, and Steam is a 32-bit program" ;;
 esac
-mh_engine_env
+mh_native_engine_env
 export WINEPREFIX="$PREFIX"
+# Steam and the game share this environment (the game inherits the client's): the game's own stack, Highball's FH6
+# route on this engine, for every process of the prefix.
+case "$ACTION" in status|stop) ;; *) mh_native_game_env ;; esac
+export MH_ROUTE=native
+# no msync on the native engine: Steam's window and the game share one mode
+GAME_SYNC=none
+# Steam's browser under FEX: no sandbox for its GPU process, which then starts (written once per prefix)
+STEAMWEBHELPER_ARGS='--no-sandbox --disable-gpu-sandbox'
+steamwebhelper_switches() {
+    [ -f "$PREFIX/user.reg" ] || return 0
+    grep -q "\"CommandLineAppend\"=\"$STEAMWEBHELPER_ARGS\"" "$PREFIX/user.reg" 2>/dev/null && return 0
+    "$ENGINE/bin/wine" reg add 'HKCU\Software\Wine\AppDefaults\steamwebhelper.exe' /v CommandLineAppend /t REG_SZ \
+        /d "$STEAMWEBHELPER_ARGS" /f >> "$LOGS/steam-prefix.log" 2>&1 || echo "WARN: could not set Steam's browser switches"
+}
 # The Steam edition signs in to Xbox with the Gaming Runtime it ships in its own folder: "When building for Steam, you
 # must include xgameruntime.dll in your game directory" (Microsoft's GDK since October 2025, PlayFab Game Saves,
 # "October 2025 GDK changes"). That copy signs in with a code at microsoft.com/link the first time and keeps it in
@@ -102,7 +119,8 @@ runtime_copies_aside
 # older MetalHorizon, whose environment the game would inherit, is restarted before it starts the game.
 # 2: xgameruntime native only and no package identity (2.2.0). 3: native only, with the package identity (2.2.1).
 # 4: the Xbox sign-in's requests in the game log (2.2.2). 5: no package identity again, on engine 1.4.1 (2.2.3).
-STEAM_ENV=5
+# 6: the native engine, one environment for Steam and the game (2.4.0).
+STEAM_ENV=6
 # The Xbox sign-in (issue #21): the game's own Gaming Runtime talks to login.live.com and the Xbox services through
 # WinHTTP. Each request's host and path and each answer's status (and Microsoft's X-WLID-Error) go to the game log, for
 # Export Diagnostics; the rest of WinHTTP's trace, headers and bodies, is dropped here. No token is in what is kept.
@@ -134,7 +152,7 @@ prefix_processes() {   # pid<TAB>command, for the Wine processes of this prefix
 client_pids() { prefix_processes | awk -F'\t' 'tolower($2) ~ /(^|[\\\/])steam\.exe/ {print $1}'; }
 helper_pids() { prefix_processes | awk -F'\t' 'tolower($2) ~ /(steam\.exe|steamwebhelper|steamservice|steamerrorreporter|gameoverlayui)/ {print $1}'; }
 game_pids() { prefix_processes | awk -F'\t' 'tolower($2) ~ /forzahorizon6\.exe/ {print $1}'; }
-client_mode() {   # game (msync + D3DMetal: started by play) or window (started by open), empty when none runs
+client_mode() {   # game (a silent client started by play) or window (started by open), empty when none runs
     [ -n "$(client_pids)" ] || return 0
     case "$(cut -d' ' -f1 "$MARKER" 2>/dev/null)" in game|direct) echo game ;; *) echo window ;; esac
 }
@@ -162,18 +180,6 @@ end_leftovers() {
     echo "  ending programs left in the Steam prefix with another sync mode"
     "$ENGINE/bin/wineserver" -k 2>/dev/null; sleep 1
 }
-window_env() {   # Steam's window: DXMT, sync off, no D3DMetal
-    export WINEMSYNC=0 WINEESYNC=0
-    unset CX_GRAPHICS_BACKEND D3DM_MTL4 MTL_HUD_ENABLED
-    if [ -d "$DXMT/x86_64-windows" ]; then
-        # Steam's browser draws in a GPU process into a window of another process: Highball's DXMT build does that
-        # behind this switch, with engine patch 0011 (winemac's cross-process swap chains).
-        export WINEDLLPATH_PREPEND="$DXMT" DXMT_ALLOW_CROSS_PROCESS_SWAPCHAIN=1
-    else
-        echo "WARN: no DXMT in this engine ($DXMT): Steam's window may stay black"
-    fi
-}
-
 # --- steps ---------------------------------------------------------------------------------------------------------
 stop_client() {
     local pids n
@@ -207,6 +213,7 @@ cmd_prefix() {
     [ -f "$PREFIX/system.reg" ] || mh_fail "wineboot did not create the prefix (see $LOGS/steam-prefix.log)"
     [ -f "$PREFIX/drive_c/windows/syswow64/ntdll.dll" ] || echo "WARN: the prefix has no 32-bit system folder"
     no_package_identity
+    steamwebhelper_switches
     echo "prefix ready"
 }
 
@@ -231,10 +238,9 @@ download_setup() {
 
 cmd_install() {
     cmd_prefix
-    if [ -f "$STEAM_EXE" ]; then echo "Steam is already installed in this prefix."; return 0; fi
+    if [ -f "$STEAM_EXE" ]; then echo "Steam is already installed in this prefix."; carry_over_game; return 0; fi
     [ -z "$(prefix_pids)" ] || mh_fail "programs are still running in the Steam prefix; stop them first"
     download_setup
-    window_env
     echo "== installing Steam (silent)"
     "$ENGINE/bin/wine" "$SETUP" /S >> "$LOGS/steam-install.log" 2>&1
     for _ in $(seq 120); do [ -f "$STEAM_EXE" ] && break; sleep 1; done
@@ -242,8 +248,39 @@ cmd_install() {
     [ -f "$STEAM_EXE" ] || { mh_tail_errors "$LOGS/steam-install.log"; mh_fail "Steam's installer ended without installing steam.exe (see steam-install.log)"; }
     # the installer may start Steam; the next Open Steam starts it in the right mode
     stop_client >/dev/null 2>&1
-    echo "Steam installed. Next: Open Steam. Its first start downloads and unpacks the full client: 15 to 25 minutes"
-    echo "under Rosetta that can look frozen. Let it finish, then sign in and install Forza Horizon 6 from your Library."
+    steamwebhelper_switches
+    carry_over_game
+    echo "Steam installed. Next: Open Steam. Its first start downloads and unpacks the full client (a few minutes), then"
+    echo "sign in. Forza Horizon 6 is in your Library already if an earlier MetalHorizon had installed it; else install it there."
+}
+
+# A game an earlier MetalHorizon installed in its Steam prefix (Rosetta engine), cloned into this one: APFS clones (cp -c)
+# share every block with the original until either side writes, so nothing is downloaded or duplicated and the original
+# stays exactly as it was (Highball's SteamGameCarryOver). Its Steam record goes last, so Steam never finds a record
+# before its files. Skipped, and Steam then installs the game, when there is none, it is not fully installed, this Steam
+# has it already, or the clone is refused (another disk, not APFS).
+carry_over_game() {
+    [ -n "$LEGACY" ] && [ "$LEGACY" != "$PREFIX" ] || return 0
+    local from="$LEGACY/drive_c/Program Files (x86)/Steam/steamapps" to="$STEAM_DIR/steamapps" record dir flags
+    record="$from/appmanifest_$APPID.acf"
+    [ -f "$record" ] || return 0
+    [ -f "$to/appmanifest_$APPID.acf" ] && return 0
+    flags="$(sed -n 's/^[[:space:]]*"StateFlags"[[:space:]]*"\([0-9]*\)".*/\1/p' "$record" | head -1)"
+    dir="$(sed -n 's/^[[:space:]]*"installdir"[[:space:]]*"\([^"]*\)".*/\1/p' "$record" | head -1)"
+    case "$dir" in ""|.|..|*/*) echo "  the earlier Steam's record names no usable game folder: Steam installs the game"; return 0 ;; esac
+    if [ -z "$flags" ] || [ $(( flags & 4 )) -eq 0 ] || [ ! -d "$from/common/$dir" ]; then
+        echo "  the earlier Steam's copy of the game is not fully installed: Steam installs it"; return 0
+    fi
+    [ -e "$to/common/$dir" ] && { echo "  this Steam already has the game's folder"; return 0; }
+    echo "== cloning Forza Horizon 6 from the earlier Steam prefix (APFS clone: instant, no extra space)"
+    mkdir -p "$to/common" || return 0
+    if cp -cR "$from/common/$dir" "$to/common/$dir" 2>> "$LOGS/steam-prefix.log"; then
+        cp "$record" "$to/appmanifest_$APPID.acf" && echo "  done: Steam finds the game installed (it only fetches what an update changed)"
+    else
+        rm -rf "$to/common/$dir"
+        echo "  the clone was refused (another disk?): Steam installs the game instead"
+    fi
+    return 0
 }
 
 cmd_open() {
@@ -252,21 +289,16 @@ cmd_open() {
     # window for the game, its licence checked by Steam). Only steam:// links are passed on.
     local url="${MH_STEAM_URL:-}"
     case "$url" in steam://*) ;; *) url="" ;; esac
-    case "$(client_mode)" in
-        window)
-            echo "== Steam is running: ${url:+opening $url, }bringing its window up"
-            ( join_live_sync; "$ENGINE/bin/wine" "$STEAM_WIN" "${url:-steam://open/main}" >> "$LOGS/steam-forward.log" 2>&1 & )
-            return 0 ;;
-        game)
-            if [ -n "$(game_pids)" ]; then
-                echo "The game is running: Steam's window opens after it (it cannot draw while Steam runs in game mode)."
-                return 0
-            fi
-            stop_client ;;
-    esac
+    steamwebhelper_switches
+    # Steam's window and the game share one environment here: a running client, silent or not, just shows its window
+    if [ -n "$(client_pids)" ]; then
+        echo "== Steam is running: ${url:+opening $url, }bringing its window up"
+        ( "$ENGINE/bin/wine" "$STEAM_WIN" "${url:-steam://open/main}" >> "$LOGS/steam-forward.log" 2>&1 & )
+        return 0
+    fi
     end_leftovers none
-    window_env
-    echo "== opening Steam (DXMT, sync off). Log: $LOGS/steam-window.log"
+    carry_over_game
+    echo "== opening Steam (native engine). Log: $LOGS/steam-window.log"
     mh_print_env
     mark window none
     ( cd "$STEAM_DIR" && exec "$ENGINE/bin/wine" "$STEAM_WIN" ${url:+"$url"} > "$LOGS/steam-window.log" 2>&1 & )
@@ -339,15 +371,14 @@ game_finished() {
     return 0
 }
 
-# First way: Steam starts the game (-applaunch), from a silent client in game mode. Its web views run without the GPU
-# (-cef-disable-gpu): with it, they would draw through D3DMetal, which aborts on their windows; only the game, which
-# inherits the client's environment, needs D3DMetal. Returns 1 when Steam could not start the game.
+# First way: Steam starts the game (-applaunch), from a silent client, whose environment the game inherits (the same
+# as Steam's window here). Returns 1 when Steam could not start the game.
 play_applaunch() {
     local attempt=0 start offset code minutes=30
     # someone who signed in already does not need 30 minutes: a hidden Steam dialog would wait forever
     [ -f "$STEAM_DIR/config/loginusers.vdf" ] && grep -q '"AccountName"' "$STEAM_DIR/config/loginusers.vdf" && minutes=5
     minutes="${MH_WAIT_MINUTES:-$minutes}"
-    # a client kept for the second way runs on DXMT: the game would inherit it
+    # a client kept for the second way is restarted, so the game is Steam's child again
     [ "$(cut -d' ' -f1 "$MARKER" 2>/dev/null)" = direct ] && stop_client && end_leftovers "$GAME_SYNC"
     local notices_handled=0
     while :; do
@@ -364,7 +395,7 @@ play_applaunch() {
             # while no client runs, as Steam records them once shown (Highball's SteamLaunchNotice).
             [ -x "${MH_APP_BINARY:-}" ] && "$MH_APP_BINARY" --steam-notices-seen "$STEAM_DIR" "$APPID" 2>/dev/null | sed 's/^/  /'
             mark game "$GAME_SYNC"
-            ( cd "$STEAM_DIR" && export WINEDEBUG="$SIGNIN_TRACE" && "$ENGINE/bin/wine" "$STEAM_WIN" -silent -cef-disable-gpu -cef-disable-gpu-compositing \
+            ( cd "$STEAM_DIR" && export WINEDEBUG="$SIGNIN_TRACE" && "$ENGINE/bin/wine" "$STEAM_WIN" -silent \
                 -applaunch "$APPID" 2>&1 | signin_filter >> "$GAME_LOG" & )
         fi
         wait_for_game "$GAME_LOG" "$offset" "$minutes"; code=$?
@@ -387,8 +418,7 @@ play_applaunch() {
     done
 }
 
-# Second way: Steam runs beside the game, silent, with its web views on DXMT as its window would be, and MetalHorizon
-# starts the game itself with D3DMetal. The game gets its Steam ticket from that client: SteamAppId and SteamGameId tell
+# Second way: Steam runs beside the game, silent, and MetalHorizon starts the game itself. The game gets its Steam ticket from that client: SteamAppId and SteamGameId tell
 # its Steam library which game it is, as Steam does for the games it starts. From C:\Program Files (x86)\Steam, so
 # the game's path check passes.
 play_direct() {
@@ -398,9 +428,9 @@ play_direct() {
     if [ "$(cut -d' ' -f1 "$MARKER" 2>/dev/null)" != direct ] || [ -z "$(client_pids)" ]; then
         [ -z "$(client_pids)" ] || stop_client
         end_leftovers "$GAME_SYNC"
-        echo "== starting Steam beside the game (silent, DXMT, sync $GAME_SYNC)"
+        echo "== starting Steam beside the game (silent)"
         mark direct "$GAME_SYNC"
-        ( window_env; export WINEMSYNC="$([ "$GAME_SYNC" = msync ] && echo 1 || echo 0)" WINEESYNC=0; cd "$STEAM_DIR" && exec "$ENGINE/bin/wine" "$STEAM_WIN" -silent >> "$GAME_LOG" 2>&1 & )
+        ( cd "$STEAM_DIR" && exec "$ENGINE/bin/wine" "$STEAM_WIN" -silent >> "$GAME_LOG" 2>&1 & )
         # the client signs in from its saved session; give it the time to be there for the game
         until [ "$waited" -ge 45 ]; do
             sleep 3; waited=$((waited + 3))
@@ -412,7 +442,7 @@ play_direct() {
     while :; do
         attempt=$((attempt + 1)); start=$(date +%s)
         : >> "$GAME_LOG"; offset=$(mh_size "$GAME_LOG")
-        echo "== launch $attempt: MetalHorizon starts the game (D3DMetal), Steam beside it"
+        echo "== launch $attempt: MetalHorizon starts the game, Steam beside it"
         runtime_copies_aside
         ( cd "$STEAM_DIR/steamapps/common/$dir" && export WINEDEBUG="$SIGNIN_TRACE" && "$ENGINE/bin/wine" "C:\\Program Files (x86)\\Steam\\steamapps\\common\\$dir\\forzahorizon6.exe" 2>&1 | signin_filter >> "$GAME_LOG" & )
         wait_for_game "$GAME_LOG" "$offset" 2; code=$?
@@ -429,19 +459,16 @@ cmd_play() {
     local flags; flags="$(manifest_value StateFlags)"
     [ -n "$flags" ] || mh_fail "Forza Horizon 6 is not in this prefix's Steam library: Open Steam, sign in and install it from your Library"
     [ $(( flags & 4 )) -ne 0 ] || mh_fail "Forza Horizon 6 is not fully installed yet (Steam state $flags): let Steam finish the download"
-    [ -n "$D3DM" ] && [ -n "$SHIM" ] || mh_fail "MH_D3DMETAL and MH_SHIM are needed to play"
-    mh_game_env
-    # The game's sync mode, as for the Xbox edition: msync, or Wine's plain synchronization once the Autopilot set it
-    # after msync failed to start (MH_SYNC=plain). The client that starts the game, and every command that joins it,
-    # use the same mode.
-    GAME_SYNC=msync; [ "${WINEMSYNC:-1}" = 1 ] || GAME_SYNC=none
     if [ -n "${MH_DRY_RUN:-}" ]; then
-        export -p | sed -n 's/^declare -x //p' | grep -E '^(CX_|WINE|D3DM_|MTL_|HB_|DYLD_|MVK_|BW_)' | sort
+        export -p | sed -n 's/^declare -x //p' | grep -E '^(WINE|MTL_|HB_|DYLD_|VKD3D_|DXVK_|VK_|FEX_|MESA_|GST_|MH_ROUTE)' | sort
         echo "sync: $GAME_SYNC"
-        echo "run: $ENGINE/bin/wine '$STEAM_WIN' -silent -cef-disable-gpu -cef-disable-gpu-compositing -applaunch $APPID"
-        echo "fallback: Steam silent on DXMT beside the game, then forzahorizon6.exe with SteamAppId=$APPID (strategy now: $(cat "$STRATEGY_FILE" 2>/dev/null || echo applaunch))"
+        echo "steamwebhelper: $STEAMWEBHELPER_ARGS"
+        echo "run: $ENGINE/bin/wine '$STEAM_WIN' -silent -applaunch $APPID"
+        echo "fallback: Steam silent beside the game, then forzahorizon6.exe with SteamAppId=$APPID (strategy now: $(cat "$STRATEGY_FILE" 2>/dev/null || echo applaunch))"
         exit 0
     fi
+    steamwebhelper_switches
+    mh_native_first_settings
     echo "== MetalHorizon Play, Steam edition (appid $APPID, build $(manifest_value buildid)), $(date '+%Y-%m-%d %H:%M:%S')"
     echo "  engine: $("$ENGINE/bin/wine" --version 2>/dev/null); macOS $(sw_vers -productVersion), $(sysctl -n machdep.cpu.brand_string), $(( $(sysctl -n hw.memsize) / 1073741824 )) GB"
     mh_print_env
@@ -508,7 +535,6 @@ cmd_status() {
     echo "prefix=$([ -f "$PREFIX/system.reg" ] && echo yes || echo no)"
     echo "prefix_32bit=$([ -f "$PREFIX/drive_c/windows/syswow64/ntdll.dll" ] && echo yes || echo no)"
     echo "engine_32bit=$([ -f "$ENGINE/lib/wine/i386-windows/ntdll.dll" ] && echo yes || echo no)"
-    echo "engine_dxmt=$([ -d "$DXMT/x86_64-windows" ] && echo yes || echo no)"
     echo "steam_installed=$([ -f "$STEAM_EXE" ] && echo yes || echo no)"
     echo "client_running=$([ -n "$mode" ] && echo yes || echo no)"
     echo "client_mode=${mode:-none}"

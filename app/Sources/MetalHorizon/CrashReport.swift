@@ -156,8 +156,6 @@ struct CrashReport: Identifiable {
     /// Everything needed to patch: the error, the stack, what was recognized, versions, settings, the run's header.
     func text(setup: Setup) -> String {
         let report = Diagnostics.report(setup)
-        let engineInfo = (FileManager.default.contents(atPath: setup.engine + "/metalhorizon.json"))
-            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
         let header = (try? String(contentsOf: sessionDirectory.appendingPathComponent("output.log"), encoding: .utf8))?
             .components(separatedBy: "\n").prefix(30).filter { !$0.isEmpty }.joined(separator: "\n") ?? ""
         var out = """
@@ -178,10 +176,9 @@ struct CrashReport: Identifiable {
         out += """
             **Versions**
             - MetalHorizon \(report["app_version"] ?? "?"), \(setup.edition.title) edition, game \(gameVersion)
-            - Engine: \(engineInfo["name"] ?? "?") \(engineInfo["version"] ?? "?") (series \(String(describing: engineInfo["seriesSha256"] ?? "?").prefix(12)), commit \(String(describing: engineInfo["commit"] ?? "?").prefix(10)))
-            - D3DMetal \(setup.d3dmetalVersion)
+            - Engine: Blackwell Engine Native \(setup.engineVersion)
             - macOS \(report["macos"] ?? "?"), \(report["chip"] ?? "?") (\(report["model"] ?? "?")), \(report["memory_gb"] ?? "?") GB, Rosetta \(report["rosetta"] as? Bool == true ? "yes" : "no")
-            - Options: HUD \(setup.metalHUD), controllers \(setup.controllerMode.rawValue), MetalFX \(setup.metalFX), frame cap \(setup.maxFPS), relaunch \(setup.autoRetry)
+            - Options: HUD \(setup.metalHUD), controllers \(setup.controllerMode.rawValue), frame cap \(setup.maxFPS), relaunch \(setup.autoRetry)
             - Run: \(id), exit code \(exitCode.map(String.init) ?? "?")
 
             **Run header**

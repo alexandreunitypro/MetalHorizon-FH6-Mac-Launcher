@@ -61,11 +61,8 @@ struct MachineFacts {
                             memoryGB: Int(ProcessInfo.processInfo.physicalMemory / 1_073_741_824))
     }
 
-    /// Highball's route needs macOS 27 and measured the game's footprint against 32 GB; 24 GB Macs are allowed
-    /// with the lower settings the route writes, below that the native engine is not offered automatically.
-    static let nativeMinMemoryGB = 24
+    /// The native engine needs Apple silicon and macOS 27; nothing else stands in the way (no memory threshold).
     var nativeSupported: Bool { appleSilicon && macOSMajor >= 27 }
-    var nativeRecommended: Bool { nativeSupported && memoryGB >= MachineFacts.nativeMinMemoryGB }
 }
 
 enum NativeEngine {
@@ -239,37 +236,11 @@ struct RouteDecision: Equatable {
     var route: ResolvedRoute
     var reason: String
 
-    /// Automatic: the native engine on a Mac that can run it well, unless the Autopilot benched it after it failed;
-    /// D3DMetal otherwise. A forced choice the Mac cannot honour falls back too, saying so.
-    static func decide(preference: EngineRoute, edition: Edition, facts: MachineFacts, health: RouteHealth,
-                       nativeAvailable: Bool, now: Date = Date()) -> RouteDecision {
-        // The Steam edition stays on D3DMetal in 1.0: its Steam client and the game share one prefix, and the
-        // native engine needs a prefix of its own (Steam would download the game again).
-        if edition == .steam {
-            return RouteDecision(route: .d3dmetal, reason: "The Steam edition runs on D3DMetal in this version.")
-        }
-        switch preference {
-        case .d3dmetal:
-            return RouteDecision(route: .d3dmetal, reason: "You chose D3DMetal in Settings.")
-        case .native:
-            if !facts.nativeSupported {
-                return RouteDecision(route: .d3dmetal, reason: "The native engine needs an Apple silicon Mac with macOS 27; D3DMetal runs the game.")
-            }
-            return RouteDecision(route: .native, reason: "You chose the native engine in Settings.")
-        case .automatic:
-            if !facts.nativeSupported {
-                return RouteDecision(route: .d3dmetal, reason: "The native engine needs macOS 27 on Apple silicon.")
-            }
-            if !facts.nativeRecommended {
-                return RouteDecision(route: .d3dmetal, reason: "The native engine wants \(MachineFacts.nativeMinMemoryGB) GB of memory or more; this Mac has \(facts.memoryGB) GB.")
-            }
-            if health.isBenched(.native, now: now) {
-                return RouteDecision(route: .d3dmetal, reason: health.native.benchReason ?? "The native engine failed on this Mac; D3DMetal runs the game for now.")
-            }
-            if !nativeAvailable {
-                return RouteDecision(route: .d3dmetal, reason: "The native engine is not available yet; D3DMetal runs the game.")
-            }
-            return RouteDecision(route: .native, reason: "No hitch every second on this Mac.")
-        }
+    /// One engine for every edition (Xbox, Steam, Local): Blackwell Engine Native, on any Apple silicon Mac with macOS
+    /// 27, whatever its memory. There is no other engine to fall back to: a Mac without macOS 27 cannot play.
+    static func decide(facts: MachineFacts) -> RouteDecision {
+        facts.nativeSupported
+            ? RouteDecision(route: .native, reason: "Native Apple silicon engine: no hitch every second.")
+            : RouteDecision(route: .native, reason: "MetalHorizon needs an Apple silicon Mac with macOS 27.")
     }
 }

@@ -37,6 +37,17 @@ final class ScriptTests: XCTestCase {
                 "MH_SHIM": root.appendingPathComponent("shim").path, "MH_LOGS": root.appendingPathComponent("logs").path]
     }
 
+    /// A fake Blackwell Engine Native: wine prints its arguments; its 32-bit half and renderers are markers.
+    private func fakeNative(i386: Bool = true) throws -> [String: String] {
+        try touch("native/engine/bin/wine", executable: true, contents: "#!/bin/bash\necho \"fake native wine $*\"\n")
+        try touch("native/engine/bin/wineserver", executable: true, contents: "#!/bin/bash\nexit 0\n")
+        try touch("native/engine/lib/libgnutls.30.dylib")
+        if i386 { try touch("native/engine/lib/wine/i386-windows/ntdll.dll") }
+        try touch("native/renderers/vkd3d/wine/aarch64-windows/d3d12.dll")
+        try touch("native/renderers/kosmickrisp/kosmickrisp_icd.json", contents: "{}")
+        return ["MH_NATIVE": root.appendingPathComponent("native").path, "MH_LOGS": root.appendingPathComponent("logs").path]
+    }
+
     private func run(_ script: String, _ args: [String] = [], env: [String: String]) throws -> (Int32, String) {
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/bin/bash")
@@ -92,7 +103,7 @@ final class ScriptTests: XCTestCase {
     }
 
     func testSteamPlayDryRunAndStatus() throws {
-        var env = try fakeComponents(i386: true)
+        var env = try fakeNative()
         let prefix = root.appendingPathComponent("Steam prefix").path
         env.merge(["MH_PREFIX": prefix, "MH_STEAM_APPID": "2483190", "MH_GAMEINPUT": "1"]) { _, b in b }
         // nothing installed yet
@@ -117,19 +128,22 @@ final class ScriptTests: XCTestCase {
         dry["MH_DRY_RUN"] = "1"
         (code, out) = try run("metalhorizon-steam.sh", ["play"], env: dry)
         XCTAssertEqual(code, 0, out)
-        XCTAssertTrue(out.contains("-silent -cef-disable-gpu -cef-disable-gpu-compositing -applaunch 2483190"), out)
-        XCTAssertTrue(out.contains("fallback: Steam silent on DXMT beside the game"), out)
-        XCTAssertTrue(out.contains("WINEMSYNC=\"1\""), out)
-        XCTAssertTrue(out.contains("CX_GRAPHICS_BACKEND=\"d3dmetal\""), out)
+        // the native engine for Steam and the game: Highball's FH6 route, no D3DMetal, no msync
+        XCTAssertTrue(out.contains("-silent -applaunch 2483190"), out)
+        XCTAssertFalse(out.contains("cef-disable-gpu"), "Steam's browser keeps its GPU, or its window stays black: \(out)")
+        XCTAssertTrue(out.contains("steamwebhelper: --no-sandbox --disable-gpu-sandbox"), out)
+        XCTAssertTrue(out.contains("sync: none"), out)
+        XCTAssertFalse(out.contains("WINEMSYNC=\"1\""), out)
+        XCTAssertFalse(out.contains("CX_GRAPHICS_BACKEND"), out)
+        XCTAssertTrue(out.contains("MH_ROUTE=\"native\""), out)
+        XCTAssertTrue(out.contains("VKD3D_FEATURE_LEVEL=\"12_1\""), out)
+        XCTAssertTrue(out.contains("FEX_SMCCHECKS=\"mtrack\""), out)
         XCTAssertTrue(out.contains("WINE_GAMEINPUT=\"1\""), out)
         XCTAssertTrue(out.contains("gameoverlayrenderer64,gameoverlayrenderer=d"), out)
-        // the Steam game signs in to Xbox with the xgameruntime.dll it ships: native only, so the engine's builtin never
-        // takes its place (E:0-0-L-8) and the game's own copy is not turned off with it ("Sign In Required", #21)
+        // the Steam game signs in to Xbox with the xgameruntime.dll it ships: native only (issue #21)
         XCTAssertTrue(out.contains("xgameruntime=n;"), out)
         XCTAssertFalse(out.contains("xgameruntime=d"), out)
-        // and, as on a Windows PC and in Highball's engine, no package identity: with the Store copy's identity the
-        // sign-in worked but the game stopped with E:0-0-L-8 (2.2.1, 2.2.2); engine 1.4.1 (patch 0020) lets Microsoft's
-        // runtime start unpackaged
+        // and no package identity, as on a Windows PC (engine patch 0108 on the native engine)
         XCTAssertTrue(out.contains(#"WINE_PACKAGE_MANIFEST="C:\\metalhorizon\\no-package-identity.xml""#), out)
         // and no system Gaming Runtime for the game to find: wineboot's copies are set aside, not deleted
         for folder in ["system32", "syswow64"] {
@@ -143,23 +157,35 @@ final class ScriptTests: XCTestCase {
         XCTAssertTrue(status.engine32bit)
     }
 
-    /// The Autopilot's plain-sync fallback reaches the Steam edition: the game and the client that starts it leave msync,
-    /// as the Xbox edition's game does.
-    func testSteamPlayFollowsThePlainSyncFallback() throws {
-        var env = try fakeComponents(i386: true)
-        env.merge(["MH_PREFIX": root.appendingPathComponent("Steam prefix").path, "MH_DRY_RUN": "1"]) { _, b in b }
+    /// The game an earlier MetalHorizon installed in its Rosetta Steam prefix is cloned into the native one (APFS),
+    /// its record last; the original is left exactly as it was, and a record naming an odd folder is not followed.
+    func testSteamClonesTheGameFromTheEarlierPrefix() throws {
+        var env = try fakeNative()
+        let old = "old Steam/drive_c/Program Files (x86)/Steam/steamapps"
+        let new = root.appendingPathComponent("Steam prefix/drive_c/Program Files (x86)/Steam/steamapps").path
+        let record = "\"AppState\"\n{\n\t\"StateFlags\"\t\t\"4\"\n\t\"installdir\"\t\t\"ForzaHorizon6\"\n}\n"
+        try touch("\(old)/appmanifest_2483190.acf", contents: record)
+        try touch("\(old)/common/ForzaHorizon6/forzahorizon6.exe", contents: "the game")
+        try touch("Steam prefix/system.reg")
         try touch("Steam prefix/drive_c/Program Files (x86)/Steam/steam.exe")
-        try touch("Steam prefix/drive_c/Program Files (x86)/Steam/steamapps/appmanifest_2483190.acf",
-                  contents: "\"AppState\"\n{\n\t\"StateFlags\"\t\t\"4\"\n}\n")
-        var (code, out) = try run("metalhorizon-steam.sh", ["play"], env: env)
+        env.merge(["MH_PREFIX": root.appendingPathComponent("Steam prefix").path,
+                   "MH_LEGACY_PREFIX": root.appendingPathComponent("old Steam").path]) { _, b in b }
+        var (code, out) = try run("metalhorizon-steam.sh", ["install"], env: env)
         XCTAssertEqual(code, 0, out)
-        XCTAssertTrue(out.contains("sync: msync") && out.contains("WINEMSYNC=\"1\""), out)
-        env["MH_SYNC"] = "plain"
-        env["BW_PACER"] = "auto"
-        (code, out) = try run("metalhorizon-steam.sh", ["play"], env: env)
-        XCTAssertEqual(code, 0, out)
-        XCTAssertTrue(out.contains("sync: none") && out.contains("WINEMSYNC=\"0\""), out)
-        XCTAssertTrue(out.contains("BW_PACER=\"auto\""), "the Rosetta line's pacer reaches the Steam game: \(out)")
+        XCTAssertTrue(out.contains("cloning Forza Horizon 6"), out)
+        XCTAssertEqual(try String(contentsOfFile: new + "/common/ForzaHorizon6/forzahorizon6.exe", encoding: .utf8), "the game")
+        XCTAssertEqual(try String(contentsOfFile: new + "/appmanifest_2483190.acf", encoding: .utf8), record)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("\(old)/common/ForzaHorizon6/forzahorizon6.exe").path),
+                      "the original stays")
+        // done once: a second Install leaves the clone alone
+        (code, out) = try run("metalhorizon-steam.sh", ["install"], env: env)
+        XCTAssertFalse(out.contains("cloning"), out)
+        // a record naming a folder outside steamapps/common is never followed
+        try FileManager.default.removeItem(atPath: new)
+        try touch("\(old)/appmanifest_2483190.acf", contents: record.replacingOccurrences(of: "ForzaHorizon6", with: "../../x"))
+        (code, out) = try run("metalhorizon-steam.sh", ["install"], env: env)
+        XCTAssertFalse(out.contains("cloning"), out)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: new + "/appmanifest_2483190.acf"))
     }
 
     /// Open with MH_STEAM_URL hands Steam its own install link for the game; anything but a steam:// link is dropped.
@@ -193,7 +219,7 @@ final class ScriptTests: XCTestCase {
     }
 
     func testSteamOpensOnTheGamesInstallWindow() throws {
-        var env = try fakeComponents(i386: true)
+        var env = try fakeNative()
         env["MH_PREFIX"] = root.appendingPathComponent("Steam prefix").path
         try touch("Steam prefix/drive_c/Program Files (x86)/Steam/steam.exe")
         let log = root.appendingPathComponent("logs/steam-window.log")
@@ -204,7 +230,7 @@ final class ScriptTests: XCTestCase {
         // the client is written down with the environment it got: Play restarts one an older MetalHorizon started,
         // since the game would inherit its environment (issue #21)
         let marker = try String(contentsOfFile: env["MH_PREFIX"]! + "/.metalhorizon-steam-mode", encoding: .utf8)
-        XCTAssertEqual(marker.trimmingCharacters(in: .whitespacesAndNewlines), "window none 5")
+        XCTAssertEqual(marker.trimmingCharacters(in: .whitespacesAndNewlines), "window none 6")
         env["MH_STEAM_URL"] = "https://example.com/x"
         (code, out) = try run("metalhorizon-steam.sh", ["open"], env: env)
         XCTAssertEqual(code, 0, out)
@@ -212,7 +238,7 @@ final class ScriptTests: XCTestCase {
     }
 
     func testSteamRefusesAnEngineWithout32BitHalf() throws {
-        var env = try fakeComponents(i386: false)
+        var env = try fakeNative(i386: false)
         env["MH_PREFIX"] = root.appendingPathComponent("p").path
         let (code, out) = try run("metalhorizon-steam.sh", ["install"], env: env)
         XCTAssertNotEqual(code, 0)

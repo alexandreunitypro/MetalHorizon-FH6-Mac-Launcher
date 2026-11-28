@@ -80,39 +80,6 @@ final class DoctorTests: XCTestCase {
         XCTAssertEqual(opened?.host, "account.microsoft.com")
     }
 
-    func testRepeatedNeuralEngineFailuresHandTheGameToTheNativeEngine() async {
-        let runs = (0..<3).map { _ in run(exit: 1, after: 20, findings: ["ane-init"]) }
-        var state = DoctorState()
-        let exam = await Doctor.examine(patient(.afterRun, runs: runs), actions: DoctorActions(),
-                                        catalogue: Doctor.runtime.filter { $0.id == "ane-repeated" }, state: &state)
-        XCTAssertTrue(exam.repairs.contains { $0.title == "The native engine takes over" })
-        XCTAssertTrue(RouteHealth.load().isBenched(.d3dmetal))
-        // and the decision follows: D3DMetal is set aside, the native engine runs the game
-        let decision = RouteDecision.decide(preference: .automatic, edition: .xbox,
-                                            facts: MachineFacts(appleSilicon: true, macOSMajor: 27, macOSMinor: 2, memoryGB: 48),
-                                            health: RouteHealth.load(), nativeAvailable: true)
-        XCTAssertEqual(decision.route, .native)
-        var h = RouteHealth.load(); h.clearBench(.d3dmetal); h.save()
-    }
-
-    func testRosettaMissingMovesTheGameToTheNativeEngine() async {
-        var chosen: EngineRoute?
-        var actions = DoctorActions()
-        actions.setEngineRoute = { chosen = $0 }
-        var state = DoctorState()
-        var p = patient(.launch, rosetta: false, route: .d3dmetal)
-        p.setup.engineRoute = .d3dmetal
-        let exam = await Doctor.examine(p, actions: actions, catalogue: Doctor.app.filter { $0.id == "rosetta-missing" }, state: &state)
-        XCTAssertEqual(chosen, .native)
-        XCTAssertTrue(exam.repairs.contains { $0.title == "The native engine runs the game" })
-        // on an Intel Mac or older macOS, only the one-click install is offered
-        var old = patient(.launch, rosetta: false, facts: MachineFacts(appleSilicon: true, macOSMajor: 26, macOSMinor: 0, memoryGB: 16))
-        old.setup.engineRoute = .automatic
-        var state2 = DoctorState()
-        let exam2 = await Doctor.examine(old, actions: DoctorActions(), catalogue: Doctor.app.filter { $0.id == "rosetta-missing" }, state: &state2)
-        XCTAssertEqual(exam2.pending.first?.button, "Install Rosetta")
-    }
-
     func testATranslocatedAppOffersToMoveItself() async {
         var state = DoctorState()
         let exam = await Doctor.examine(patient(.launch, translocated: true), actions: DoctorActions(),

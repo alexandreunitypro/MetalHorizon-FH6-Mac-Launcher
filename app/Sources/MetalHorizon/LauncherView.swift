@@ -983,7 +983,7 @@ struct WelcomeSheet: View {
             }
             .padding(.top, 24)
 
-            Text("MetalHorizon then installs its engine and Apple's D3DMetal by itself. Accept Apple's licence when it asks; after that, one button takes you to Play.")
+            Text("MetalHorizon then installs its engine, Blackwell Engine Native, by itself; after that, one button takes you to Play. It needs an Apple silicon Mac with macOS 27.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 20)

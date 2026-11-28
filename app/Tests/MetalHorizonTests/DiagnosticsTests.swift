@@ -127,11 +127,11 @@ final class DiagnosticsTests: XCTestCase {
         XCTAssertFalse(files.gameDownloading)
         XCTAssertEqual(files.gameFolder, steam + "/steamapps/common/ForzaHorizon6")
 
+        // a Steam prefix picked earlier is where the game is cloned from; Steam itself now runs in the native prefix
         let setup = Setup(edition: .steam, steamPrefix: prefix)
-        XCTAssertTrue(setup.steamClientCheck.ok)
-        XCTAssertTrue(setup.steamGameCheck.ok, setup.steamGameCheck.text)
-        XCTAssertTrue(setup.engine.hasSuffix("Blackwell Engine Steam"))
-        XCTAssertEqual(setup.prefix, prefix)
+        XCTAssertEqual(setup.legacySteamPrefixPath, prefix)
+        XCTAssertEqual(setup.prefix, defaultSteamPrefix)
+        XCTAssertEqual(setup.engine, NativeEngine.engine)
         XCTAssertTrue(Setup.looksLikeSteamPrefix(prefix), "drive_c with Steam in it")
     }
 

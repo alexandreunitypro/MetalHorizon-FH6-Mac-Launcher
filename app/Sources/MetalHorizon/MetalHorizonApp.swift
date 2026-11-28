@@ -85,7 +85,6 @@ struct MetalHorizonApp: App {
             }
             CommandMenu("Options") {
                 Toggle("Metal Performance HUD", isOn: $model.metalHUD)
-                Toggle("MetalFX Upscaling (DLSS in the Game)", isOn: $model.metalFX)
                 Picker("Frame Cap", selection: $model.maxFPS) {
                     Text(model.routeDecision.route.noFrameCapTitle).tag(0)
                     ForEach([30, 40, 45, 60], id: \.self) { Text("\($0) fps").tag($0) }
@@ -94,7 +93,7 @@ struct MetalHorizonApp: App {
                     ForEach(ControllerMode.allCases) { Text($0.title).tag($0) }
                 }
                 Divider()
-                Toggle("Relaunch After D3DMetal Start-up Failure", isOn: $model.autoRetry)
+                Toggle("Relaunch After a Failed Start", isOn: $model.autoRetry)
                 Picker("Crash Reports", selection: $model.crashReportMode) {
                     ForEach(CrashReportMode.allCases) { Text($0.title).tag($0) }
                 }
@@ -232,7 +231,7 @@ final class LauncherModel: ObservableObject {
         didSet { settingsStore().set(engineRoute.rawValue, forKey: SettingKey.engineRoute); refreshChecks() }
     }
     /// The engine the next Play uses and why (RouteDecision), recomputed by refreshChecks and after each run.
-    @Published var routeDecision = RouteDecision(route: .d3dmetal, reason: "")
+    @Published var routeDecision = RouteDecision(route: .native, reason: "")
     /// What the Autopilot did in the last day (RepairLog).
     @Published var recentRepairs: [Repair] = []
     /// What the Doctor can fix with the player's click (moving a folder, quitting an app, a password).
@@ -275,7 +274,7 @@ final class LauncherModel: ObservableObject {
     @Published var errorsOnly = false
     @Published var search = ""
     @Published private(set) var logLines: [String] = []
-    /// The first-launch guide; the components install once it is closed, so Apple's licence comes after it.
+    /// The first-launch guide; the engine installs once it is closed.
     @Published var showWelcome: Bool = {
         if let sheet = ProcessInfo.processInfo.environment["MH_SNAPSHOT_SHEET"] { return sheet == "welcome" }
         if ProcessInfo.processInfo.environment["MH_SNAPSHOT"] != nil { return false }
@@ -375,7 +374,7 @@ final class LauncherModel: ObservableObject {
         if ProcessInfo.processInfo.environment["MH_SNAPSHOT"] == nil && NSClassFromString("XCTestCase") == nil {
             ReportOutbox.shared.start()
         }
-        // Blackwell Engine and D3DMetal install by themselves (D3DMetal after Apple's licence is accepted); then the
+        // Blackwell Engine Native installs by itself; then the
         // Doctor looks at everything once, and again every quarter of an hour while nothing runs.
         if ProcessInfo.processInfo.environment["MH_SNAPSHOT"] == nil && !showWelcome {
             Task {
@@ -489,25 +488,6 @@ final class LauncherModel: ObservableObject {
         }
     }
 
-    /// The Steam prefix: MetalHorizon's own by default, or an existing bottle (Highball, CrossOver, Whisky) with Steam.
-    func chooseSteamPrefix() {
-        guard let url = pickFolder(title: "Steam prefix",
-                                   message: "Pick an empty folder for a new Steam prefix (about 170 GB with the game), or an existing Wine bottle that already has Steam and Forza Horizon 6 (Highball, CrossOver, Whisky).") else { return }
-        let path = url.path
-        if Setup.looksLikeSteamPrefix(path) {
-            steamPrefix = path
-            status = "Using the Steam already installed in \(path)."
-        } else if fileExists(path + "/drive_c") {
-            steamPrefix = path
-            status = "That bottle has no Steam yet: click Install Steam."
-        } else {
-            steamPrefix = path + "/MetalHorizon Steam"
-            status = "The Steam prefix will be created in \(steamPrefix)."
-        }
-    }
-
-    func useDefaultSteamPrefix() { steamPrefix = "" }
-
     func chooseCustomExe() {
         let panel = NSOpenPanel()
         panel.title = tr("Choose Forza Horizon 6")
@@ -531,7 +511,7 @@ final class LauncherModel: ObservableObject {
         else { status = "No Wine prefix yet: it is created by the first Play (Xbox) or by Install Steam." }
     }
 
-    // MARK: - Blackwell Engine and D3DMetal
+    // MARK: - Blackwell Engine Native
 
     /// Installs what the edition is missing (its Blackwell Engine, then D3DMetal once Apple's licence is accepted) and
     /// assembles the shim from that engine.
@@ -638,11 +618,6 @@ final class LauncherModel: ObservableObject {
         })
         installFraction = nil
         if NativeEngine.filesPresent && NativeEngine.loaderPresent && !NativeEngine.linked { try NativeEngine.linkLoader() }
-        let current = setup
-        if id != "engine-native" && id != "wineloader",
-           fileExists(current.engine + "/renderers/tsshim/x86_64-windows/d3d12.dll"), fileExists(current.d3dmetal + "/wine/x86_64-windows/d3d12.dll") {
-            try Installer.prepareShim(engine: current.engine, d3dmetal: current.d3dmetal)
-        }
     }
 
     /// Moves MetalHorizon from where macOS translocated it (or Downloads) to /Applications and opens it there.
@@ -665,34 +640,9 @@ final class LauncherModel: ObservableObject {
         }
     }
 
-    /// Whether this Mac's next Play may use the native engine, so its pieces are worth installing now.
-    private var wantsNative: Bool {
-        guard edition != .steam, !nativeInstallFailed else { return false }
-        switch engineRoute {
-        case .d3dmetal: return false
-        case .native: return MachineFacts.current.nativeSupported
-        case .automatic: return MachineFacts.current.nativeRecommended && !RouteHealth.load().isBenched(.native)
-        }
-    }
-    /// A native piece that would not install: not tried again until the next launch, D3DMetal runs the game.
+    /// This Mac can run the one engine, and installing it did not just fail (tried again at the next launch).
+    private var wantsNative: Bool { MachineFacts.current.nativeSupported && !nativeInstallFailed }
     private var nativeInstallFailed = false
-
-    /// Installs what the edition is missing (its Blackwell Engine, then D3DMetal once Apple's licence is accepted, and
-    /// on a Mac that can run it the native engine with Highball's signed loader) and assembles the shim from that
-    /// engine. D3DMetal is always installed: it is what the game falls back to.
-    /// Switches between the public and the beta (alpha) engine: saved, then installed or removed at once.
-    func chooseEngineChannel(_ channel: EngineChannel) {
-        guard channel != engineChannel else { return }
-        engineChannel = channel
-        settingsStore().set(channel.rawValue, forKey: SettingKey.engineChannel)
-        RepairLog.record(Repair(title: channel == .beta ? "Beta engine chosen" : "Public engine chosen",
-                                detail: channel == .beta
-                                    ? "Blackwell Engine Beta installs beside the public engine and plays once it is installed (the Blackwell Pacer, Highball's engine fixes). Unfinished: back on Public, it is removed."
-                                    : "The beta engine is removed; the public Blackwell Engine plays.",
-                                kind: .reconfigured))
-        recentRepairs = RepairLog.recent()
-        Task { await installComponents() }
-    }
 
     /// The beta engines' folders and markers, gone. Only MetalHorizon's own components: nothing of the player's.
     private func removeBetaEngines() {
@@ -706,30 +656,16 @@ final class LauncherModel: ObservableObject {
         }
     }
 
+    /// Installs the one engine every edition plays on: Highball's signed loader, then Blackwell Engine Native.
     func installComponents() async {
-        guard !isBusy else { return }
-        let steam = edition == .steam
-        let native = wantsNative
-        let order = ["engine": 0, "engine-steam": 0, "engine-beta": 1, "engine-steam-beta": 1, "d3dmetal": 2, "wineloader": 3, "engine-native": 4]
-        let beta = engineChannel == .beta
-        // back on the public channel: the beta engines go, the public engine (always kept installed) plays again
-        if !beta { removeBetaEngines() }
-        let missing = Component.all().filter { component in
-            guard !component.isInstalled else { return false }
-            switch component.id {
-            case "engine": return !steam && engineDirectory.isEmpty
-            case "engine-steam": return steam && engineDirectory.isEmpty
-            case "engine-beta": return beta && !steam && engineDirectory.isEmpty
-            case "engine-steam-beta": return beta && steam && engineDirectory.isEmpty
-            case "d3dmetal": return d3dmetalDirectory.isEmpty
-            case "wineloader", "engine-native": return native
-            default: return false
-            }
-        }.sorted { (order[$0.id] ?? 9) < (order[$1.id] ?? 9) }
-        let shimFrom = setup.engine + "/renderers/tsshim/x86_64-windows/d3d12.dll"
-        let shimStale = (try? FileManager.default.contentsEqual(atPath: shimFrom, andPath: shimDirectory + "/x86_64-windows/d3d12.dll")) == false
-        let relink = native && NativeEngine.filesPresent && NativeEngine.loaderPresent && !NativeEngine.linked
-        if missing.isEmpty && setup.shimReady && !shimStale && !relink { return }
+        guard !isBusy, wantsNative else { return }
+        // the Rosetta beta engines of earlier versions are MetalHorizon's own: removed, nothing of the player's
+        removeBetaEngines()
+        let order = ["wineloader": 0, "engine-native": 1]
+        let missing = Component.all().filter { !$0.isInstalled && order[$0.id] != nil }
+            .sorted { (order[$0.id] ?? 9) < (order[$1.id] ?? 9) }
+        let relink = NativeEngine.filesPresent && NativeEngine.loaderPresent && !NativeEngine.linked
+        if missing.isEmpty && !relink { return }
         activity = .install
         defer { activity = .idle; installFraction = nil; refreshChecks() }
         var failure: String?
@@ -741,42 +677,27 @@ final class LauncherModel: ObservableObject {
                     Task { @MainActor in self?.installFraction = fraction; self?.status = text }
                 })
             } catch {
-                if component.id == "engine-native" || component.id == "wineloader" {
-                    // never a reason not to play: D3DMetal runs the game, and the next launch tries again
-                    nativeInstallFailed = true
-                    var health = RouteHealth.load()
-                    health.bench(.native, for: 6 * 3600, reason: "The native engine could not be installed (\(error)); D3DMetal runs the game.")
-                    health.save()
-                    RepairLog.record(Repair(title: "Native engine postponed", detail: "\(component.name) could not be installed: \(error). D3DMetal runs the game; MetalHorizon tries again later.", kind: .switchedEngine))
-                    continue
-                }
-                failure = "\(error)"
+                nativeInstallFailed = true
+                failure = "\(component.name) could not be installed (\(error)). MetalHorizon tries again at its next launch."
                 break
             }
         }
         do {
-            if relink || (NativeEngine.filesPresent && NativeEngine.loaderPresent && !NativeEngine.linked) { try NativeEngine.linkLoader() }
-            let current = setup
-            if fileExists(current.engine + "/renderers/tsshim/x86_64-windows/d3d12.dll"),
-               fileExists(current.d3dmetal + "/wine/x86_64-windows/d3d12.dll") {
-                try Installer.prepareShim(engine: current.engine, d3dmetal: current.d3dmetal)
-            }
+            if NativeEngine.filesPresent && NativeEngine.loaderPresent && !NativeEngine.linked { try NativeEngine.linkLoader() }
         } catch {
             failure = failure ?? "\(error)"
         }
         let current = setup
         if let failure {
             status = failure
-        } else {
-            if current.componentsReady {
-                switch current.edition {
-                case .xbox: status = current.gameCheck.ok ? "Ready." : "The engines are installed. Download the game."
-                case .steam: status = current.steamClientCheck.ok ? "Ready." : "Blackwell Engine Steam and D3DMetal are installed. Install Steam."
-                case .localExe: status = current.customExeCheck.ok ? "Ready." : "Blackwell Engine and D3DMetal are installed. Choose your Forza Horizon 6."
-                }
-            } else {
-                status = "Some components are missing; see what needs attention."
+        } else if current.componentsReady {
+            switch current.edition {
+            case .xbox: status = current.gameCheck.ok ? "Ready." : "Blackwell Engine Native is installed. Download the game."
+            case .steam: status = current.steamClientCheck.ok ? "Ready." : "Blackwell Engine Native is installed. Install Steam."
+            case .localExe: status = current.customExeCheck.ok ? "Ready." : "Blackwell Engine Native is installed. Choose your Forza Horizon 6."
             }
+        } else {
+            status = "Some components are missing; see what needs attention."
         }
     }
 
@@ -1002,7 +923,7 @@ final class LauncherModel: ObservableObject {
     func installSteam() {
         Task {
             await installComponents()
-            guard setup.engineCheck.ok else { status = "Blackwell Engine Steam did not install: see what needs attention below."; return }
+            guard setup.engineCheck.ok else { status = "Blackwell Engine Native did not install: see what needs attention below."; return }
             runSteam("install", activity: .steam, statusText: "Installing Steam…") { [weak self] code in
                 guard code == 0 else { return "Steam's installation stopped (error \(code)). What to do shows under the button; the log is in Activity." }
                 // straight on to Steam's window: its first start updates it, then the player signs in there
@@ -1131,13 +1052,14 @@ final class LauncherModel: ObservableObject {
 
     func play() {
         guard canPlay else { return }
+        guard MachineFacts.current.nativeSupported else {
+            status = "MetalHorizon runs the game on Blackwell Engine Native, which needs an Apple silicon Mac with macOS 27."
+            return
+        }
         relaunchedThisPlay = false
         Task {
-            // what the next run needs, installed first (the native engine's pieces when this Mac takes it)
-            let wanted = setup.routeDecision().route
-            if !setup.componentsReady(for: wanted) || !setup.componentsReady || (edition == .steam && !setup.readyToPlay) {
-                await installComponents()
-            }
+            // the one engine, installed first
+            if !setup.componentsReady { await installComponents() }
             // The Doctor before Play, on every edition: what it can repair, repaired (its Steam checks among them). For
             // the Xbox edition also the network, which the licence needs at every start (a Game Pass lease even more):
             // a minute of waiting for it rather than a failed start. Steam and Local have no such blocker.
@@ -1164,38 +1086,25 @@ final class LauncherModel: ObservableObject {
                 return
             }
             activity = .idle
-            if edition == .localExe {
-                // the local Forza Horizon 6 gets the full stack and the Autopilot repairs (in startGame), on the same
-                // route as the Xbox edition, but no account, no download and no licence service: its copy brings those.
-                var route = setup.routeDecision().route
-                if route == .native && !setup.componentsReady(for: .native) { route = .d3dmetal }
-                guard setup.customExeCheck.ok else {
-                    status = setup.customExeCheck.fix ?? "Choose Forza Horizon 6 first."
-                    return
-                }
-                guard setup.componentsReady(for: route) else {
-                    status = "Some components are missing; see what needs attention."
-                    return
-                }
-                startGame(route: route)
+            guard setup.componentsReady else {
+                status = setup.engineCheck.fix ?? "Some components are missing; see what needs attention."
                 return
             }
-            if edition == .steam {
+            switch edition {
+            case .localExe:
+                // the local Forza Horizon 6: the same engine and repairs as the Xbox edition, but no account, no
+                // download and no licence service: its copy brings those
+                guard setup.customExeCheck.ok else { status = setup.customExeCheck.fix ?? "Choose Forza Horizon 6 first."; return }
+            case .steam:
                 guard setup.readyToPlay else {
                     status = setup.steamGameCheck.ok ? (setup.steamClientCheck.fix ?? "Install Steam first.")
                                                      : (setup.steamGameCheck.fix ?? "Install Forza Horizon 6 in Steam first.")
                     return
                 }
-                startGame(route: .d3dmetal)
-                return
+            case .xbox:
+                guard setup.gameCheck.ok else { status = setup.gameCheck.fix ?? "Download the game first."; return }
             }
-            var route = setup.routeDecision().route
-            if route == .native && !setup.componentsReady(for: .native) { route = .d3dmetal }
-            guard setup.gameCheck.ok, setup.componentsReady(for: route) else {
-                status = setup.gameCheck.ok ? "Some components are missing; see what needs attention." : (setup.gameCheck.fix ?? "Download the game first.")
-                return
-            }
-            startGame(route: route)
+            startGame(route: .native)
         }
     }
 
@@ -1204,25 +1113,22 @@ final class LauncherModel: ObservableObject {
         let connected = Controllers.connected()
         let gameInput = Controllers.gameInputEnabled(mode: controllerMode, connected: connected)
         userStoppedRun = false
-        if edition == .localExe {
-            for repair in Autopilot.beforePlay(setup: setup, route: route) { RepairLog.record(repair) }
-            recentRepairs = RepairLog.recent()
-            runRoute = route
-            let first = route == .native && !fileExists(setup.customNativePrefix + "/system.reg")
-            let playing = route == .native
-                ? (first ? "First start on the native engine: the game spends about 10 minutes on Optimizing for your PC, once."
-                         : "Playing Forza Horizon 6 on the native engine\(gameInput ? " (controllers on)" : "").")
-                : "Playing Forza Horizon 6\(gameInput ? " (controllers on)" : ""). Close the window or quit from the game's menu."
+        for repair in Autopilot.beforePlay(setup: setup) { RepairLog.record(repair) }
+        recentRepairs = RepairLog.recent()
+        runRoute = route
+        let first = !fileExists(setup.prefix + "/system.reg")
+        let controllers = gameInput ? " (controllers on)" : ""
+        switch edition {
+        case .localExe:
+            let playing = first ? "First start: the game spends about 10 minutes on Optimizing for your PC, once."
+                                : "Playing Forza Horizon 6\(controllers). Close the window or quit from the game's menu."
             run(executable: URL(fileURLWithPath: "/bin/bash"),
                 arguments: [resources.appendingPathComponent("metalhorizon-custom.sh").path],
-                environment: setup.customExeEnvironment(resources: resources, gameInput: gameInput, route: route),
+                environment: setup.customExeEnvironment(resources: resources, gameInput: gameInput),
                 activity: .game, statusText: playing, logName: GameRun.kind(for: .localExe)) { code in
                 code == 0 ? "Game closed." : "The game stopped (error \(code)). What to do shows under the button."
             }
-            return
-        }
-        if edition == .steam {
-            runRoute = .d3dmetal
+        case .steam:
             if !steamStatus.clientRunning,
                SteamLaunchNotice.markSeen(steamRoot: URL(fileURLWithPath: setup.steam.steamDirectory),
                                           appID: Int(steamAppID) ?? 2483190) > 0 {
@@ -1231,24 +1137,18 @@ final class LauncherModel: ObservableObject {
                                         kind: .fixed))
                 recentRepairs = RepairLog.recent()
             }
-            runSteam("play", activity: .game, statusText: "Playing through Steam. Quit from the game's own menu; Steam stays open in the background.") { code in
+            runSteam("play", activity: .game, statusText: "Playing through Steam\(controllers). Quit from the game's own menu; Steam stays open in the background.") { code in
                 code == 0 ? "Game closed." : "The game did not start or stopped (error \(code)). What to do shows under the button."
             }
-            return
-        }
-        for repair in Autopilot.beforePlay(setup: setup, route: route) { RepairLog.record(repair) }
-        recentRepairs = RepairLog.recent()
-        runRoute = route
-        let first = route == .native && !fileExists(setup.nativePrefix + "/system.reg")
-        let playing = route == .native
-            ? (first ? "First start on the native engine: the game spends about 10 minutes on Optimizing for your PC, once."
-                     : "Playing on the native engine\(gameInput ? " (controllers on)" : ""). Quit from the game's menu; the cloud save uploads as it closes.")
-            : "Playing\(gameInput ? " (controllers on)" : ""). Quit from the game's menu; the cloud save uploads as it closes."
-        run(executable: URL(fileURLWithPath: "/bin/bash"),
-            arguments: [resources.appendingPathComponent("metalhorizon-play.sh").path],
-            environment: setup.playEnvironment(resources: resources, gameInput: gameInput, route: route),
-            activity: .game, statusText: playing, logName: "play") { code in
-            code == 0 ? "Game closed." : "The game stopped (error \(code)). What to do shows under the button."
+        case .xbox:
+            let playing = first ? "First start: the game spends about 10 minutes on Optimizing for your PC, once."
+                                : "Playing\(controllers). Quit from the game's menu; the cloud save uploads as it closes."
+            run(executable: URL(fileURLWithPath: "/bin/bash"),
+                arguments: [resources.appendingPathComponent("metalhorizon-play.sh").path],
+                environment: setup.playEnvironment(resources: resources, gameInput: gameInput),
+                activity: .game, statusText: playing, logName: "play") { code in
+                code == 0 ? "Game closed." : "The game stopped (error \(code)). What to do shows under the button."
+            }
         }
     }
 
@@ -1265,18 +1165,10 @@ final class LauncherModel: ObservableObject {
                 status = "Force-quitting the game (Steam stays open)…"
                 return
             }
-            let native = runRoute == .native
-            let engine = native ? NativeEngine.engine : setup.engine
             let kill = Process()
-            kill.executableURL = URL(fileURLWithPath: engine + "/bin/wineserver")
+            kill.executableURL = URL(fileURLWithPath: setup.engine + "/bin/wineserver")
             kill.arguments = ["-k"]
-            kill.environment = ProcessInfo.processInfo.environment.merging(native ? [
-                "WINEPREFIX": setup.nativePrefix
-            ] : [
-                "WINEPREFIX": setup.prefix,
-                "CX_ROOT": setup.engine,
-                "DYLD_LIBRARY_PATH": setup.engine + "/lib"
-            ]) { _, new in new }
+            kill.environment = ProcessInfo.processInfo.environment.merging(["WINEPREFIX": setup.prefix]) { _, new in new }
             try? kill.run()
             status = "Force-quitting the game…"
             return
@@ -1369,27 +1261,18 @@ final class LauncherModel: ObservableObject {
                 }
                 self.session = nil
                 // The Autopilot reads the run: it records how the engine fared, changes what it must, and may start
-                // the game again once, on the engine the next Play would use.
+                // the game again once.
                 var relaunch: ResolvedRoute?
                 let gameRun = GameRun.isGame(logName)
                 if gameRun, let route {
                     let outcome = RunOutcome(route: route, exitCode: code, duration: duration, findings: self.findings,
                                              userStopped: self.userStoppedRun, options: (self.metalFX, self.maxFPS))
                     var health = RouteHealth.load()
-                    let policy = Autopilot.Policy(edition: self.edition)
-                    let decision = Autopilot.afterRun(outcome, health: &health,
-                                                      nativeAvailable: policy.canSwitchEngine && NativeEngine.filesPresent && NativeEngine.loaderPresent,
-                                                      facts: .current, preference: self.engineRoute,
-                                                      alreadyRelaunched: self.relaunchedThisPlay)
-                    if policy.recordsHealth { health.save() }
+                    let decision = Autopilot.afterRun(outcome, health: &health, alreadyRelaunched: self.relaunchedThisPlay)
+                    health.save()
                     decision.repairs.forEach(RepairLog.record)
-                    if decision.disableMetalFX { self.metalFX = false }
-                    if decision.syncOff { self.plainSync = true }
                     if decision.restartXboxService {
                         NativeEngine.run("/usr/bin/pkill", ["-f", "xodus-service"])
-                    }
-                    if decision.reassembleShim {
-                        try? Installer.prepareShim(engine: self.setup.engine, d3dmetal: self.setup.d3dmetal)
                     }
                     relaunch = self.autoRetry ? decision.relaunch : nil
                     if let last = decision.repairs.last, relaunch == nil { self.status += " MetalHorizon: \(last.title)." }

@@ -81,31 +81,23 @@ private struct GeneralSettings: View {
                 case .steam:
                     CheckRow(title: "Steam", check: model.setup.steamClientCheck)
                     CheckRow(title: "Forza Horizon 6", check: model.setup.steamGameCheck)
-                    LabeledContent("Steam's space on this Mac") {
-                        HStack {
-                            if !model.steamPrefix.isEmpty { Button("Use MetalHorizon's", action: model.useDefaultSteamPrefix) }
-                            Button("Choose…", action: model.chooseSteamPrefix)
-                        }
-                    }
-                    Text(tr("%@. An existing Highball, CrossOver or Whisky bottle with Steam works too.", Setup.tildePath(model.setup.steamPrefixPath)))
+                    Text(tr("Steam and the game run on Blackwell Engine Native, in %@. A game already installed by an earlier MetalHorizon is copied over at once (an APFS clone: no download, no extra space).", Setup.tildePath(model.setup.steamPrefixPath)))
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 case .localExe:
                     CheckRow(title: "Forza Horizon 6", check: model.setup.customExeCheck, button: "Choose…", action: model.chooseCustomExe)
-                    Text("Point MetalHorizon at the forzahorizon6.exe of a copy you already have. It runs with the same engine as the Xbox edition (native or D3DMetal), with no Microsoft account, no download and no licence service — your copy brings its own. The Wine prefix is created in the game's folder.")
+                    Text("Point MetalHorizon at the forzahorizon6.exe of a copy you already have. It runs on the same engine as the Xbox edition, with no Microsoft account, no download and no licence service — your copy brings its own. The Wine prefix is created in the game's folder.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Section("Components") {
-                CheckRow(title: "Blackwell Engine", check: model.setup.engineCheck,
-                         button: model.setup.engineCheck.ok ? nil : "Install",
+                CheckRow(title: "Engine", check: model.setup.engineCheck,
+                         button: model.setup.engineCheck.ok || !MachineFacts.current.nativeSupported ? nil : "Install",
                          action: { Task { await model.installComponents() } })
-                CheckRow(title: "Apple D3DMetal", check: model.setup.d3dmetalCheck,
-                         button: model.setup.d3dmetalCheck.ok ? nil : "Install…",
-                         action: { Task { await model.installComponents() } })
-                Text("Both install and update by themselves.")
+                Text("One engine for the Xbox, Steam and Local editions: it installs and updates by itself.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -129,32 +121,16 @@ private struct GraphicsSettings: View {
     var body: some View {
         Form {
             Section {
-                Picker("Engine", selection: $model.engineRoute) {
-                    ForEach(EngineRoute.allCases) { Text($0.title).tag($0) }
+                LabeledContent("Engine") {
+                    Text(model.routeDecision.route.title).foregroundStyle(.secondary)
                 }
-                .disabled(model.isBusy || model.edition == .steam)
-                Text(tr(model.edition == .steam
-                     ? "The Steam edition runs on D3DMetal in this version."
-                     : "Native Apple silicon: a steady 30 frames a second without the hitch every second (Highball's native route). D3DMetal: up to 50 frames a second with a short hitch about once a second. Automatic picks the native engine on a Mac with macOS 27 and 24 GB or more, and moves to D3DMetal by itself if the native engine stops the game twice in a day."))
+                Text(model.routeDecision.reason)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                LabeledContent("Next Play") {
-                    Text(model.routeDecision.route.title).foregroundStyle(.secondary)
-                }
-                .help(model.routeDecision.reason)
-                if RouteHealth.load().isBenched(.native) {
-                    LabeledContent(RouteHealth.load().native.benchReason ?? tr("The Autopilot keeps the native engine aside.")) {
-                        Button("Use It Again") { model.clearNativeBench() }
-                    }
-                }
             }
             Section {
                 Toggle("Metal Performance HUD", isOn: $model.metalHUD)
-                Toggle("MetalFX upscaling", isOn: $model.metalFX)
-                Text("Turns DLSS on in the game's own settings, drawn by Apple's MetalFX.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
                 Picker("Frame cap", selection: $model.maxFPS) {
                     Text(model.routeDecision.route.noFrameCapTitle).tag(0)
                     ForEach([30, 40, 45, 60], id: \.self) { Text("\($0) fps").tag($0) }
@@ -212,18 +188,11 @@ private struct AdvancedSettings: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Beta engine (alpha)", isOn: Binding(get: { model.engineChannel == .beta },
-                                                           set: { model.chooseEngineChannel($0 ? .beta : .stable) }))
-                Text("Blackwell Engine Beta, beside the public one: the Blackwell Pacer against the freezes every ten seconds or so under Rosetta (it tunes itself to this Mac), and five of Highball's engine fixes. It plays on D3DMetal. Unfinished: turn it off and MetalHorizon removes it and plays the public engine again.")
-                    .font(.caption).foregroundStyle(.secondary)
-            } header: { Text("Engine channel") }
-            Section {
                 Toggle("Update automatically", isOn: $automaticUpdates)
                 Toggle("Pre-release versions", isOn: $preReleases)
             } header: { Text("Updates") }
             Section {
                 Toggle("Relaunch the game by itself after a failed start", isOn: $model.autoRetry)
-                Toggle("Plain synchronization (instead of msync)", isOn: $model.plainSync)
                 Picker("Crash reports", selection: $model.crashReportMode) {
                     ForEach(CrashReportMode.allCases) { Text($0.title).tag($0) }
                 }

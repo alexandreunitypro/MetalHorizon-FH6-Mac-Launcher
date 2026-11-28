@@ -106,10 +106,14 @@ let installedSteamEngineDirectory = supportDirectory.appendingPathComponent("Bla
 let installedBetaEngineDirectory = supportDirectory.appendingPathComponent("Blackwell Engine Beta").path
 let installedSteamBetaEngineDirectory = supportDirectory.appendingPathComponent("Blackwell Engine Steam Beta").path
 let installedD3DMetalDirectory = supportDirectory.appendingPathComponent("D3DMetal").path
-/// The Steam edition's prefix: Steam and the game in one place. Its Windows path for the game,
+/// The Steam edition's prefix on the native engine: Steam and the game in one place. Its Windows path for the game,
 /// C:\Program Files (x86)\Steam\steamapps\common\ForzaHorizon6, is short whatever the Mac path is, which is what
-/// the game's "Installation path is too long" check reads.
-let defaultSteamPrefix = supportDirectory.appendingPathComponent("Steam").path
+/// the game's "Installation path is too long" check reads. A prefix never moves between the Rosetta engine and the
+/// native one, so it is a new one.
+let defaultSteamPrefix = supportDirectory.appendingPathComponent("Steam Native").path
+/// The Steam prefix of MetalHorizon 2.3.1 and earlier (Rosetta engine): kept on disk as it was, and the game installed
+/// in it is cloned into the native one (APFS, instant, no space), so Steam does not download it again.
+let legacySteamPrefix = supportDirectory.appendingPathComponent("Steam").path
 /// Highball's shim in front of Apple's d3d12: d3d12.dll (the shim), apd12.dll (Apple's d3d12.dll, export renamed on
 /// this Mac) and apd12.so (a link to Apple's d3d12.so, so it is the same image as dxgi.so and d3d12core.so).
 let shimDirectory = supportDirectory.appendingPathComponent("Shim/wine").path
@@ -159,31 +163,11 @@ struct Setup {
         return setup
     }
 
-    /// Each edition has its engine; a manual override (engineDirectory) still wins. On the beta channel the edition's
-    /// beta engine plays once it is installed (until then, and if it goes missing, the public one does).
-    var engine: String {
-        if !engineDirectory.isEmpty { return engineDirectory }
-        if betaEngineInUse { return edition == .steam ? installedSteamBetaEngineDirectory : installedEngineBetaPath }
-        return edition == .steam ? installedSteamEngineDirectory : installedEngineDirectory
-    }
-    private var installedEngineBetaPath: String { installedBetaEngineDirectory }
-    /// The beta component of this edition: "engine-beta" or "engine-steam-beta".
-    var betaComponentID: String { edition == .steam ? "engine-steam-beta" : "engine-beta" }
-    /// The beta channel is on, nothing overrides the engine, and the edition's beta engine is installed.
-    var betaEngineInUse: Bool {
-        engineChannel == .beta && engineDirectory.isEmpty && Component.named(betaComponentID)?.isInstalled == true
-    }
-    /// The Rosetta engine that plays has the Rosetta line (the Blackwell Pacer, the Trap Boost and Highball's five
-    /// fixes): the beta engine, and the public one since Blackwell Engine 1.4, whose record says "rosettaLine".
-    var rosettaLineInEngine: Bool { betaEngineInUse || Self.engineHasRosettaLine(engine) }
-
-    static func engineHasRosettaLine(_ engine: String) -> Bool {
-        guard let data = FileManager.default.contents(atPath: engine + "/metalhorizon.json"),
-              let record = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
-        return record["rosettaLine"] != nil || record["channel"] as? String == "beta"
-    }
-    var d3dmetal: String { d3dmetalDirectory.isEmpty ? installedD3DMetalDirectory : d3dmetalDirectory }
-    var steamPrefixPath: String { steamPrefix.isEmpty ? defaultSteamPrefix : steamPrefix }
+    /// The one engine every edition plays on: Blackwell Engine Native's Wine.
+    var engine: String { NativeEngine.engine }
+    var steamPrefixPath: String { defaultSteamPrefix }
+    /// Where an earlier MetalHorizon's Steam (Rosetta) is: its own, or the bottle the player had picked.
+    var legacySteamPrefixPath: String { steamPrefix.isEmpty ? legacySteamPrefix : steamPrefix }
     var steam: SteamFiles { SteamFiles(prefix: steamPrefixPath) }
 
     /// The engine folder from whatever was picked: the folder itself, its bin/ or bin/wine.
@@ -285,12 +269,6 @@ struct Setup {
     /// The folder that holds the player's forzahorizon6.exe.
     var customGameDirectory: String { (customExePath as NSString).deletingLastPathComponent }
 
-    /// The local game's D3DMetal prefix: beside the EXE, or in support when none is chosen yet.
-    var customExePrefix: String {
-        if customExePath.isEmpty { return supportDirectory.appendingPathComponent("Custom").path }
-        return customGameDirectory + "/.metalhorizon-wine"
-    }
-
     /// The local game's native-engine prefix (its own, as for the Xbox edition).
     var customNativePrefix: String {
         if customExePath.isEmpty { return supportDirectory.appendingPathComponent("Custom-native").path }
@@ -369,58 +347,28 @@ struct Setup {
     }
 
     var engineVersion: String {
-        guard let data = FileManager.default.contents(atPath: engine + "/metalhorizon.json"),
-              let info = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return "" }
-        return info["version"] as? String ?? ""
+        (try? String(contentsOfFile: NativeEngine.directory + "/VERSION", encoding: .utf8))?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 
     var engineCheck: Check {
-        let installNow = "MetalHorizon installs Blackwell Engine by itself; click Install if it did not start."
-        let name = edition == .steam ? "Blackwell Engine Steam" : "Blackwell Engine"
-        guard fileExists(engine + "/bin/wine") else {
-            return Check(ok: false, text: engineDirectory.isEmpty ? "\(name) not installed yet" : engine + " · no bin/wine here", fix: installNow)
+        let installNow = "MetalHorizon installs Blackwell Engine Native by itself; click Install if it did not start."
+        guard MachineFacts.current.nativeSupported else {
+            return Check(ok: false, text: "This Mac cannot run Blackwell Engine Native",
+                         fix: "MetalHorizon needs an Apple silicon Mac with macOS 27.")
         }
-        if !fileExists(engine + "/lib/wine/x86_64-windows/xgameruntime.dll") {
-            return Check(ok: false, text: engine + " · no Xbox runtime: not Blackwell Engine", fix: installNow)
+        guard NativeEngine.filesPresent else {
+            return Check(ok: false, text: "Blackwell Engine Native not installed yet", fix: installNow)
         }
-        if !fileExists(engine + "/lib/libgnutls.30.dylib") || !fileExists(engine + "/lib/libfreetype.6.dylib") {
-            return Check(ok: false, text: engine + " · its GnuTLS and FreeType are missing",
-                         fix: "This engine still expects CrossOver.app's libraries. Use the installed Blackwell Engine (clear the engine setting).")
-        }
-        if edition == .steam && !fileExists(engine + "/lib/wine/i386-windows/ntdll.dll") {
-            return Check(ok: false, text: "\(name) \(engineVersion) · no 32-bit half",
-                         fix: "Steam is a 32-bit program: click Install to get Blackwell Engine Steam 1.1 or later.")
+        guard NativeEngine.loaderPresent else {
+            return Check(ok: false, text: "Highball's signed Wine loader is missing", fix: installNow)
         }
         let version = engineVersion
-        let controllers = fileExists(engine + "/lib/libSDL2-2.0.0.dylib") ? "" : " (no SDL2: fewer controllers)"
-        return Check(ok: true, text: "\(name) \(version.isEmpty ? "" : version + " ")· \(engine)\(controllers)",
-                     fix: controllers.isEmpty ? nil : "Install the latest Blackwell Engine for PlayStation, Switch and generic pads.")
+        return Check(ok: true, text: "Blackwell Engine Native\(version.isEmpty ? "" : " " + version)")
     }
 
-    var d3dmetalVersion: String {
-        let plist = d3dmetal + "/external/D3DMetal.framework/Versions/A/Resources/Info.plist"
-        return (NSDictionary(contentsOfFile: plist)?["CFBundleShortVersionString"] as? String) ?? ""
-    }
-
-    var d3dmetalCheck: Check {
-        let getIt = "Click Install: MetalHorizon downloads Apple's D3DMetal 4 once you accept Apple's license."
-        guard fileExists(d3dmetal + "/external/libd3dshared.dylib"), fileExists(d3dmetal + "/wine/x86_64-windows/d3d12.dll") else {
-            return Check(ok: false, text: d3dmetalDirectory.isEmpty ? "Not installed yet" : d3dmetal + " · not Apple's redist/lib folder", fix: getIt)
-        }
-        let version = d3dmetalVersion
-        guard version.hasPrefix("4.") else {
-            return Check(ok: false, text: "D3DMetal \(version.isEmpty ? "?" : version): version 4 is needed",
-                         fix: "D3DMetal 3 stops at shader model 6.6 and FH6 needs more. " + getIt)
-        }
-        return Check(ok: true, text: "D3DMetal \(version) · Apple Game Porting Toolkit")
-    }
-
-    var shimReady: Bool {
-        ["/x86_64-windows/d3d12.dll", "/x86_64-windows/apd12.dll", "/x86_64-unix/apd12.so"].allSatisfy { fileExists(shimDirectory + $0) }
-    }
-
-    /// Whether the shim was assembled from this edition's engine (each engine carries its own build of it).
-    var componentsReady: Bool { engineCheck.ok && d3dmetalCheck.ok && shimReady }
+    /// The one engine is on disk with its loader.
+    var componentsReady: Bool { engineCheck.ok }
 
     var readyToPlay: Bool {
         switch edition {
@@ -430,34 +378,18 @@ struct Setup {
         }
     }
 
-    /// The prefix the working setup already has, else MetalHorizon's own (as in metalhorizon-play.sh); for Steam,
-    /// the Steam prefix; for a local EXE, beside the EXE.
+    /// Each edition's prefix on the native engine: Xbox and Local in the game's folder, Steam in its own.
     var prefix: String {
-        if edition == .steam { return steamPrefixPath }
-        if edition == .localExe { return customExePrefix }
-        return fileExists(gameDirectory + "/.blackwell-wine") ? gameDirectory + "/.blackwell-wine" : gameDirectory + "/.metalhorizon-wine"
+        switch edition {
+        case .steam: return steamPrefixPath
+        case .localExe: return customNativePrefix
+        case .xbox: return gameDirectory + "/.metalhorizon-native"
+        }
     }
 
-    /// The native engine's own prefix: an environment never moves between the Rosetta engine and the native one.
-    var nativePrefix: String { edition == .localExe ? customNativePrefix : gameDirectory + "/.metalhorizon-native" }
-
-    /// The engine the next Play uses (RouteDecision), from this Mac, the choice in Settings and the last runs.
-    func routeDecision(facts: MachineFacts = .current, health: RouteHealth = .load()) -> RouteDecision {
-        // The beta engine is the Rosetta line (D3DMetal) with the Blackwell Pacer: on Automatic it is what plays.
-        if betaEngineInUse && engineRoute == .automatic {
-            return RouteDecision(route: .d3dmetal, reason: "Beta engine: Rosetta with the Blackwell Pacer against the 10-second freezes.")
-        }
-        return RouteDecision.decide(preference: engineRoute, edition: edition, facts: facts, health: health,
-                             nativeAvailable: (NativeEngine.filesPresent && NativeEngine.loaderPresent)
-                                || Component.named("engine-native") != nil)
-    }
-
-    /// Whether the pieces a route needs are on disk.
-    func componentsReady(for route: ResolvedRoute) -> Bool {
-        switch route {
-        case .d3dmetal: return componentsReady
-        case .native: return NativeEngine.filesPresent && NativeEngine.loaderPresent
-        }
+    /// The engine Play uses, and why: always the native one (RouteDecision.decide).
+    func routeDecision(facts: MachineFacts = .current) -> RouteDecision {
+        RouteDecision.decide(facts: facts)
     }
 
     /// The xodus program that runs and downloads the game: the one inside Xodus Login.app when it is there. The
@@ -477,44 +409,26 @@ struct Setup {
 
     /// The options every script reads (metalhorizon-common.sh).
     func optionsEnvironment(gameInput: Bool) -> [String: String] {
-        let rosettaLine = rosettaLineInEngine
-        var env: [String: String] = [
+        [
             "MH_ENGINE": engine,
-            "MH_D3DMETAL": d3dmetal,
-            "MH_SHIM": shimDirectory,
+            "MH_NATIVE": NativeEngine.directory,
+            "MH_ROUTE": ResolvedRoute.native.rawValue,
             "MH_HUD": metalHUD ? "1" : "0",
             "MH_GAMEINPUT": gameInput ? "1" : "0",
-            "MH_METALFX": metalFX ? "1" : "0",
             // with frame generation on (MetalDuck, Settings › Graphics) and no cap of the player's, the game is capped at
             // the screen's refresh divided by the multiplier, so its frames come evenly between the interpolated ones
             "MH_MAX_FPS": String(FrameGenerationSettings.gameFrameCap(
                 playerCap: maxFPS, multiplier: frameGenerationMultiplier, refresh: mainDisplayRefreshRate())),
             "MH_RETRIES": autoRetry ? "2" : "0",
-            "MH_SYNC": plainSync ? "plain" : "msync",
-            "MH_LOGS": logDirectory.path,
-            // the Rosetta line's pacer (Blackwell Engine 1.4 and the beta), in the game's process only (BW_PACER_EXE,
-            // forzahorizon6.exe by default); an engine without it, and an empty value, start none
-            "BW_PACER": rosettaLine ? "auto" : ""
+            "MH_LOGS": logDirectory.path
         ]
-        if rosettaLine {
-            // Rosetta's exception server raised for the game's traps (bw_trapboost.h), and the game shown at most 8
-            // processors: fewer of its worker threads compete for the translator, and the Mac runs cooler (MacGameFix)
-            env["BW_TRAP_BOOST"] = "1"
-            if ProcessInfo.processInfo.activeProcessorCount > 8 { env["WINENCPU"] = "8" }
-        }
-        return env
     }
 
     /// What metalhorizon-play.sh reads (the MCP server's show_play_environment passes the same).
-    func playEnvironment(resources: URL, gameInput: Bool = false, gameLog: URL? = nil,
-                         route: ResolvedRoute = .d3dmetal) -> [String: String] {
+    func playEnvironment(resources: URL, gameInput: Bool = false, gameLog: URL? = nil) -> [String: String] {
         var env = optionsEnvironment(gameInput: gameInput)
-        env["MH_ROUTE"] = route.rawValue
-        if route == .native {
-            env["MH_NATIVE"] = NativeEngine.directory
-            env["MH_PREFIX"] = nativePrefix
-            env["MH_NATIVE_SETTINGS"] = resources.appendingPathComponent("fh6-native-UserConfigSelections.xml").path
-        }
+        env["MH_PREFIX"] = prefix
+        env["MH_NATIVE_SETTINGS"] = resources.appendingPathComponent("fh6-native-UserConfigSelections.xml").path
         env["MH_GAME"] = gameDirectory
         env["MH_XODUS_CLI"] = Setup.xodusCLI(resources: resources).path
         env["MH_XODUS_SERVICE"] = resources.appendingPathComponent("xodus-service").path
@@ -522,32 +436,30 @@ struct Setup {
         return env
     }
 
-    /// What metalhorizon-steam.sh reads.
+    /// What metalhorizon-steam.sh reads: Steam and the game on the native engine, in the native Steam prefix, with
+    /// the earlier (Rosetta) Steam prefix to clone the installed game from.
     func steamEnvironment(gameInput: Bool = false, gameLog: URL? = nil) -> [String: String] {
         var env = optionsEnvironment(gameInput: gameInput)
         env["MH_PREFIX"] = steamPrefixPath
+        env["MH_LEGACY_PREFIX"] = legacySteamPrefixPath
         env["MH_STEAM_APPID"] = steamAppID
+        if let resources = Bundle.main.resourceURL {
+            env["MH_NATIVE_SETTINGS"] = resources.appendingPathComponent("fh6-native-UserConfigSelections.xml").path
+        }
         // the app itself, which records Steam's pre-launch notices as seen before a cold start (--steam-notices-seen)
         if let binary = Bundle.main.executablePath { env["MH_APP_BINARY"] = binary }
         if let gameLog { env["MH_GAME_LOG"] = gameLog.path }
         return env
     }
 
-    /// What metalhorizon-custom.sh reads: the local Forza Horizon 6 run gets the same stack as the Xbox edition
-    /// (both routes, all the graphics tuning), pointed at the player's own folder, but with no xodus — no Microsoft
-    /// account, no download, no licence service. The copy brings its own licensing.
-    func customExeEnvironment(resources: URL, gameInput: Bool = false, gameLog: URL? = nil,
-                              route: ResolvedRoute = .d3dmetal) -> [String: String] {
+    /// What metalhorizon-custom.sh reads: the local Forza Horizon 6 run gets the same stack as the Xbox edition,
+    /// pointed at the player's own folder, but with no xodus — no Microsoft account, no download, no licence service.
+    /// The copy brings its own licensing.
+    func customExeEnvironment(resources: URL, gameInput: Bool = false, gameLog: URL? = nil) -> [String: String] {
         var env = optionsEnvironment(gameInput: gameInput)
-        env["MH_ROUTE"] = route.rawValue
         env["MH_GAME"] = customGameDirectory
-        if route == .native {
-            env["MH_NATIVE"] = NativeEngine.directory
-            env["MH_PREFIX"] = customNativePrefix
-            env["MH_NATIVE_SETTINGS"] = resources.appendingPathComponent("fh6-native-UserConfigSelections.xml").path
-        } else {
-            env["MH_PREFIX"] = customExePrefix
-        }
+        env["MH_PREFIX"] = customNativePrefix
+        env["MH_NATIVE_SETTINGS"] = resources.appendingPathComponent("fh6-native-UserConfigSelections.xml").path
         if let gameLog { env["MH_GAME_LOG"] = gameLog.path }
         return env
     }

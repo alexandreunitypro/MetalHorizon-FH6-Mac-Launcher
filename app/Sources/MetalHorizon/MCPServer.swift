@@ -147,13 +147,14 @@ enum MCPServer {
 
     static let instructions = """
     MetalHorizon runs the user's own copy of Forza Horizon 6 on an Apple silicon Mac, from either edition:
-    - Xbox / Microsoft Store: Wine (Blackwell Engine) + xodus (Xbox sign-in, download, licence) + Apple's D3DMetal 4 \
-    behind Highball's DirectX 12 shim; or, on Apple silicon with macOS 27, Blackwell Engine Native: Wine 11.18 for \
-    arm64 with FEX for the game's x86-64 code and vkd3d-proton on KosmicKrisp (Metal 4), Highball's native route, a \
-    steady 30 frames a second without the hitch every second. Automatic picks the engine; engine_route says which and why.
-    - Steam: the same graphics stack on Blackwell Engine Steam (32-bit half, DXMT for Steam's own window), with Steam \
-    itself in a prefix MetalHorizon manages; the game is launched by a silent Steam client (steam.exe -silent -applaunch).
-    The app installs the engines and D3DMetal by itself (D3DMetal after the user accepts Apple's licence). \
+    One engine for every edition: Blackwell Engine Native, Wine 11.18 for arm64 with FEX for x86 code (the game's \
+    x86-64 and Steam's 32-bit client) and vkd3d-proton and DXVK on KosmicKrisp (Metal 4), Highball's native route, \
+    without the hitch every second. It needs Apple silicon and macOS 27; there is no other engine.
+    - Xbox / Microsoft Store: xodus (Xbox sign-in, download, licence) on that engine.
+    - Steam: Steam itself in a native prefix MetalHorizon manages (its browser without Chromium's sandbox); the game \
+    is launched by a silent Steam client (steam.exe -silent -applaunch).
+    - Local: a copy of the game the user already has, run on the same engine.
+    The app installs the engine by itself. \
     Nothing comes from CrossOver.app. You help the user set it up and debug it.
 
     How to help:
@@ -315,7 +316,7 @@ enum MCPServer {
                  return "Nothing to do: \(redact(setup.xboxGameCheck.text))\(setup.xboxGameCheck.fix.map { ". " + $0 } ?? "")"
              }),
         Tool(name: "engine_route", title: "Which engine Play uses",
-             description: "The engine the next Play uses (native Apple silicon: steady 30 fps without the hitch every second; or D3DMetal under Rosetta: faster with a hitch), why, this Mac's facts (Apple silicon, macOS, memory), the native engine's state (files, Highball's signed loader, link) and how each engine fared lately (failures, last success, whether the Autopilot keeps one aside).",
+             description: "The engine Play uses (Blackwell Engine Native, the only one), whether this Mac can run it (Apple silicon, macOS 27), the engine's state (files, Highball's signed loader, link) and how it fared lately.",
              handler: { _ in engineRoute() }),
         Tool(name: "autopilot_repairs", title: "What MetalHorizon fixed by itself",
              description: "The Autopilot's log: what it saw and what it did before Play and after each run (repaired a link, restarted the Xbox service, turned off MetalFX after a crash, switched engines after two failures, relaunched the game once). Newest first.",
@@ -348,7 +349,7 @@ enum MCPServer {
         let setup = Setup.load()
         let facts = MachineFacts.current
         let health = RouteHealth.load()
-        let decision = setup.routeDecision(facts: facts, health: health)
+        let decision = setup.routeDecision(facts: facts)
         let native = NativeEngine.check(facts: facts)
         func record(_ r: RouteHealth.Record) -> [String: Any] {
             var out: [String: Any] = ["failures_last_day": r.failures.filter { Date().timeIntervalSince($0) < 86_400 }.count]
@@ -357,14 +358,13 @@ enum MCPServer {
             return out
         }
         let info: [String: Any] = [
-            "preference": setup.engineRoute.rawValue,
             "next_play": decision.route.rawValue,
             "reason": decision.reason,
             "mac": ["apple_silicon": facts.appleSilicon, "macos": "\(facts.macOSMajor).\(facts.macOSMinor)", "memory_gb": facts.memoryGB,
-                    "native_supported": facts.nativeSupported, "native_recommended": facts.nativeRecommended],
+                    "native_supported": facts.nativeSupported],
             "native_engine": ["status": native.ok ? "ok" : "problem", "detail": native.text, "fix": native.fix ?? "",
                               "loader_present": NativeEngine.loaderPresent, "loader_linked": NativeEngine.linked],
-            "health": ["native": record(health.native), "d3dmetal": record(health.d3dmetal)]
+            "health": ["native": record(health.native)]
         ]
         return json(info)
     }
@@ -392,9 +392,6 @@ enum MCPServer {
             checks.append(row("EXE", setup.customExeCheck))
         }
         checks.append(row("engine", setup.engineCheck))
-        checks.append(row("D3DMetal 4", setup.d3dmetalCheck))
-        checks.append(row("DirectX 12 shim", setup.shimReady ? Check(ok: true, text: "assembled in " + shimDirectory)
-            : Check(ok: false, text: "not assembled yet", fix: "The app assembles it once the engine and D3DMetal are installed: open MetalHorizon.")))
         let preflight = Diagnostics.preflight(setup).map { row($0.title, $0.check) }
         var result: [String: Any] = [
             "app": ["version": appVersion, "executable": redact(Bundle.main.executablePath ?? "")],
@@ -643,7 +640,7 @@ enum MCPServer {
         case .localExe:
             script = resources.appendingPathComponent("metalhorizon-custom.sh").path
             args = [script]
-            env = setup.customExeEnvironment(resources: resources, gameInput: gameInput, route: setup.routeDecision().route)
+            env = setup.customExeEnvironment(resources: resources, gameInput: gameInput)
         }
         guard fileExists(script) else { throw ToolError(message: "This copy of MetalHorizon has no Play script (development build?).") }
         var dry = env
@@ -743,11 +740,7 @@ enum MCPServer {
         return json([
             "pinned_by_this_app": Component.all().map { ["id": $0.id, "version": $0.version, "installed": $0.installedVersion ?? "no",
                                                          "up_to_date": $0.isInstalled] },
-            "blackwell_engine": engineFeatures(installedEngineDirectory),
-            "blackwell_engine_steam": engineFeatures(installedSteamEngineDirectory),
-            "custom_engine": setup.engineDirectory.isEmpty ? "none" : engineFeatures(setup.engineDirectory) as Any,
-            "d3dmetal": ["version": setup.d3dmetalVersion, "ok": setup.d3dmetalCheck.ok],
-            "shim_assembled": setup.shimReady,
+            "blackwell_engine_native": ["version": setup.engineVersion, "ok": setup.engineCheck.ok],
             "note": "Missing or outdated components install when MetalHorizon opens or with Install on a red line."
         ])
     }
@@ -901,16 +894,8 @@ enum MCPServer {
             case "steamPrefix":
                 setup.steamPrefix = path; check = setup.steamClientCheck
                 store.set(path, forKey: storeKey)
-            case "engineDirectory":
-                path = Setup.normalizeEngine(path); setup.engineDirectory = path; check = setup.engineCheck
-                guard fileExists(path + "/bin/wine") else { throw ToolError(message: "No bin/wine in \(path): not an engine. Nothing changed.") }
-                store.set(path, forKey: storeKey)
             default:
-                path = Setup.normalizeD3DMetal(path); setup.d3dmetalDirectory = path; check = setup.d3dmetalCheck
-                guard fileExists(path + "/external/libd3dshared.dylib"), fileExists(path + "/wine/x86_64-windows/d3d12.dll") else {
-                    throw ToolError(message: "\(path) is not Apple's redist/lib folder (external/ and wine/). Nothing changed.")
-                }
-                store.set(path, forKey: storeKey)
+                throw ToolError(message: "\(key) is no longer used: every edition runs on Blackwell Engine Native, which MetalHorizon installs itself. Nothing changed.")
             }
             store.synchronize()
             return json(["set": key, "value": redact(path), "status": !check.ok ? "problem" : (check.fix == nil ? "ok" : "warning"),
@@ -1059,32 +1044,7 @@ enum MCPServer {
     }
 
     private static func findD3DMetal() -> String {
-        var libraries = shell("/usr/bin/mdfind", ["kMDItemFSName == 'libd3dshared.dylib'"], timeout: 15).1
-            .split(separator: "\n").map(String.init)
-        libraries += shell("/usr/bin/find", [home + "/Downloads", "/Applications", home + "/Applications", "-maxdepth", "8",
-                                             "-name", "libd3dshared.dylib"], timeout: 20).1.split(separator: "\n").map(String.init)
-        if let volumes = try? FileManager.default.contentsOfDirectory(atPath: "/Volumes") {
-            libraries += volumes.map { "/Volumes/\($0)/redist/lib/external/libd3dshared.dylib" }
-        }
-        let current = Setup.load().d3dmetal
-        libraries.append(current + "/external/libd3dshared.dylib")
-        var seen = Set<String>()
-        var found: [[String: Any]] = []
-        for library in libraries where library.hasSuffix("/libd3dshared.dylib") && fileExists(library) {
-            // Apple's layout: <lib>/external/libd3dshared.dylib next to <lib>/wine (the d3d12 halves)
-            let dir = URL(fileURLWithPath: library).deletingLastPathComponent().deletingLastPathComponent().path
-            guard seen.insert(dir).inserted else { continue }
-            let setup = Setup(d3dmetalDirectory: dir)
-            let version = setup.d3dmetalVersion
-            let halves = fileExists(dir + "/wine/x86_64-windows/d3d12.dll")
-            found.append(["path": redact(dir), "version": version.isEmpty ? "?" : version, "has_wine_halves": halves,
-                          "suitable": version.hasPrefix("4.") && halves, "current": dir == current,
-                          "inside_crossover": dir.contains("CrossOver.app")])
-            if found.count == 20 { break }
-        }
-        return json(["d3dmetal": found,
-                     "note": found.contains { $0["suitable"] as? Bool == true } ? "Pass a suitable path to set_setting d3dmetalDirectory."
-                        : "No D3DMetal 4 here. MetalHorizon downloads it by itself after the user accepts Apple's licence in the app (Install… on the D3DMetal line)."])
+        json(["d3dmetal": [], "note": "MetalHorizon no longer uses D3DMetal: every edition runs on Blackwell Engine Native."])
     }
 
     private static func json(_ object: Any) -> String {
