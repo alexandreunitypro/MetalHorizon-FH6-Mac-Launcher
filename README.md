@@ -32,7 +32,7 @@ that can run it (Settings › Graphics to choose).
 | Steam copy | ✅ | ✅ | ✅ |
 | Downloads the game for you | ✅ from Xbox's servers, resumes after a cut | through Steam | through Steam |
 | Your add-ons, VIP and Car Pass in the Xbox copy | ✅ | – | – |
-| Native engine, no once-a-second hitch | ✅ Xbox copy (Steam copy on Rosetta for now) | ✅ | ✅ |
+| Native engine, no once-a-second hitch | ✅ Xbox and Steam copy  | ✅ | ✅ |
 | Setting up | one button: the app installs the engine, D3DMetal and Steam | an app, with a recipe for the game | a step-by-step guide in the Terminal |
 
 Highball and fh6-mac-fix as their own pages describe them on 22 November 2026: both run the Steam copy of the game.
