@@ -12,6 +12,16 @@ I am committed to patching as many bugs as possible and resolving as many issues
 
 Supporting the project can really push it forward; a lack of budget severely limits its development.
 
+Priorities:
+1- Redesign and major engine optimization, including the addition of new features.
+2- Implement FSR4, FG (Frame Generation), and MetalDuck support for Forza Horizon.
+3- Get the local executable (.exe) working; please report any errors encountered.
+4- Resolve graphical issues.
+
+In parallel: implement key features essential for the gaming experience, such as controller support, etc. Add the requested features without any complications, and fix bugs and errors as quickly as possible.
+
+In parallel: implement key features essential for the gaming experience, such as controller support, etc.
+
 Forza Horizon 5, 4, 3, 2 and 1 support is coming very soon, and Forza Motorsport (2023) as a world first.
 
 ## 60 fps on an M5 Pro
