@@ -14,8 +14,11 @@ Supporting the project can really push it forward; a lack of budget severely lim
 
 Priorities:
 1- Redesign and major engine optimization, including the addition of new features.
+
 2- Implement FSR4, FG (Frame Generation), and MetalDuck support for Forza Horizon.
+
 3- Get the local executable (.exe) working; please report any errors encountered.
+
 4- Resolve graphical issues.
 
 In parallel: implement key features essential for the gaming experience, such as controller support, etc. Add the requested features without any complications, and fix bugs and errors as quickly as possible.
