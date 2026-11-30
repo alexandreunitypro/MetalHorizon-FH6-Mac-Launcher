@@ -23,6 +23,7 @@ final class DiagnosticsTests: XCTestCase {
             ("wine: could not load ntdll.so: dlopen(/Users/alexandre/BlackwellEngine-build-steam/out/engine/lib/wine/x86_64-unix/ntdll.so, 0x0002)", "no-ntdll-so"),
             ("Wine cannot find the FreeType font library.  To enable Wine to", "no-freetype"),
             ("arch: posix_spawnp: wine: Bad CPU type in executable", "rosetta-missing"),
+            ("/bin/bash: /Applications/MetalHorizon.app/Contents/Resources/metalhorizon-custom.sh: No such file or directory", "local-runner-missing"),
             ("STOP: forzahorizon6.exe in /Users/x/FH6 is a link to /Users/x/Desktop/FORZA HORIZON 6/forzahorizon6.exe, which is gone: choose the folder the game is really in", "broken-game-link"),
             ("wine: Unhandled page fault on write access to 0000000000000001 at address 00006FFFFDCC54F8 (thread 0024)", "page-fault"),
             ("thread 'main' (2970636) panicked at crates/xodus-cli/src/commands/run.rs:197:10:", "xodus-package-missing"),

@@ -9,7 +9,7 @@
 # Nothing from Apple or CrossOver goes into the app: the user picks D3DMetal from Apple's Game Porting Toolkit.
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION="${1:-2.2.4}"
+VERSION="${1:-2.4.2}"
 WORK="${WORK:-/Users/alexandre/Documents/Codex/2026-10-19/goal-reprend-son-travail-on-invente/work}"
 XODUS_CLI="${XODUS_CLI:-$WORK/xodus/target/release/xodus-cli}"
 # The service is built from the Ferestre tree (its source below), with patches/xodus-cli/0003 (compact JWE tickets as
@@ -28,14 +28,19 @@ if [ -n "${UPDATE_KEY:-}" ]; then
 fi
 
 echo "== build"
-swift build -c release --arch arm64
-BIN="$(swift build -c release --arch arm64 --show-bin-path)/MetalHorizon"
+if [ -n "${MH_BINARY:-}" ]; then
+    BIN="$MH_BINARY"
+else
+    swift build -c release --arch arm64
+    BIN="$(swift build -c release --arch arm64 --show-bin-path)/MetalHorizon"
+fi
+[ -x "$BIN" ] || { echo "STOP: the compiled app binary is missing ($BIN)"; exit 1; }
 
 echo "== bundle"
 DIST="${MH_DIST:-$PWD/dist}"; APP="$DIST/MetalHorizon.app"; RES="$APP/Contents/Resources"
 rm -rf "$DIST"; mkdir -p "$APP/Contents/MacOS" "$RES"
 cp "$BIN" "$APP/Contents/MacOS/MetalHorizon"
-for script in metalhorizon-common.sh metalhorizon-play.sh metalhorizon-steam.sh metalhorizon-tool.sh; do
+for script in metalhorizon-common.sh metalhorizon-play.sh metalhorizon-steam.sh metalhorizon-custom.sh metalhorizon-tool.sh; do
     cp "Resources/$script" "$RES/"; chmod 755 "$RES/$script"
 done
 [ -f components.json ] || { echo "STOP: no app/components.json (bash app/update-components.sh)"; exit 1; }
