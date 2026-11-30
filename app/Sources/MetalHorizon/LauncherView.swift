@@ -197,6 +197,23 @@ struct LauncherView: View {
                 .textSelection(.enabled)
                 .animation(nil, value: model.status)
 
+            if model.gameRecoveryAvailable && !model.isBusy {
+                Button("Find an existing game on this Mac or an external drive", action: model.searchForExistingGame)
+                    .secondaryGlassButton()
+            }
+            ForEach(model.steamRecoveryCandidates) { candidate in
+                Button("Use Steam copy: \(Setup.tildePath(candidate.gameDirectory))") {
+                    model.adoptSteamCopy(candidate)
+                }
+                .secondaryGlassButton()
+                .disabled(model.isBusy)
+            }
+            ForEach(model.xboxRecoveryCandidates, id: \.self) { path in
+                Button("Use Xbox copy: \(Setup.tildePath(path))") { model.chooseXboxCopy(path) }
+                    .secondaryGlassButton()
+                    .disabled(model.isBusy)
+            }
+
             if !model.routeDecision.reason.isEmpty {
                 EngineLine(decision: model.routeDecision)
             }

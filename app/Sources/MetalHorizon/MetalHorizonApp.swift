@@ -195,6 +195,9 @@ final class LauncherModel: ObservableObject {
     @Published var gameDirectory = "" {
         didSet { settingsStore().set(gameDirectory, forKey: SettingKey.gameDirectory); refreshChecks() }
     }
+    @Published var gameRecoveryAvailable = false
+    @Published var steamRecoveryCandidates: [SteamInstallCandidate] = []
+    @Published var xboxRecoveryCandidates: [String] = []
     @Published var customExePath = "" {
         didSet { settingsStore().set(customExePath, forKey: SettingKey.customExePath); refreshChecks() }
     }
@@ -240,6 +243,8 @@ final class LauncherModel: ObservableObject {
     private var doctorState = DoctorState.load()
     private var doctorTimer: Timer?
     private var examining = false
+    private var steamRecoveryTask: Task<[SteamInstallCandidate], Never>?
+    private var xboxRecoveryTask: Task<[String], Never>?
     @Published var autoRetry = true {
         didSet { settingsStore().set(autoRetry, forKey: SettingKey.autoRetry) }
     }
@@ -321,6 +326,7 @@ final class LauncherModel: ObservableObject {
         }
         edition = saved.edition
         gameDirectory = saved.gameDirectory
+        gameRecoveryAvailable = saved.edition == .steam && saved.steamClientCheck.ok && saved.steam.manifest == nil
         customExePath = saved.customExePath
         steamPrefix = saved.steamPrefix
         engineDirectory = saved.engineDirectory
@@ -412,6 +418,10 @@ final class LauncherModel: ObservableObject {
     }
 
     private func editionChanged() {
+        steamRecoveryCandidates = []
+        xboxRecoveryCandidates = []
+        let current = setup
+        gameRecoveryAvailable = edition == .steam && current.steamClientCheck.ok && current.steam.manifest == nil
         refreshChecks()
         showLastSession()
         startSteamPolling()
@@ -895,6 +905,9 @@ final class LauncherModel: ObservableObject {
             let parsed = SteamStatus.parse(String(decoding: data, as: UTF8.self))
             await MainActor.run {
                 if self.steamStatus != parsed { self.steamStatus = parsed }
+                if self.setup.steamClientCheck.ok && self.setup.steam.manifest == nil {
+                    self.gameRecoveryAvailable = true
+                }
                 self.objectWillChange.send()
                 self.continueAfterSteamSignIn()
             }
@@ -956,6 +969,74 @@ final class LauncherModel: ObservableObject {
             code == 0 ? "In Steam's window, click Install. Play lights up when the download is done (about 160 GB)."
                       : "Steam did not open (error \(code)). What to do shows under the button."
         }
+    }
+
+    /// Recovery is offered only for an installed Steam client with no game record, or after a launch stopped with
+    /// 127. Searching is opt-in in the setup screen and automatic only after that matching launch failure.
+    func searchForExistingGame() {
+        guard !isBusy, gameRecoveryAvailable, (edition == .steam || edition == .xbox) else { return }
+        steamRecoveryCandidates = []
+        xboxRecoveryCandidates = []
+        activity = .preparing
+        status = "Searching this Mac and mounted drives for a complete Forza Horizon 6 install…"
+        if edition == .steam {
+            let task = Task.detached(priority: .userInitiated) { SteamGameRecovery.findInstalledCopies() }
+            steamRecoveryTask = task
+            Task { @MainActor in
+                let candidates = await task.value
+                steamRecoveryTask = nil
+                guard activity == .preparing else { return }
+                activity = .idle
+                if candidates.isEmpty {
+                    status = "No complete Steam copy was found. If Steam is still downloading, let it finish and check again."
+                } else if candidates.count == 1 {
+                    adoptSteamCopy(candidates[0])
+                } else {
+                    steamRecoveryCandidates = candidates
+                    status = "Found \(candidates.count) complete Steam copies. Choose the one you want MetalHorizon to use."
+                }
+            }
+        } else {
+            let task = Task.detached(priority: .userInitiated) { SteamGameRecovery.findXboxCopies() }
+            xboxRecoveryTask = task
+            Task { @MainActor in
+                let candidates = await task.value
+                xboxRecoveryTask = nil
+                guard activity == .preparing else { return }
+                activity = .idle
+                if candidates.isEmpty {
+                    status = "No complete Xbox install was found on this Mac or its mounted drives."
+                } else if candidates.count == 1 {
+                    gameDirectory = candidates[0]
+                    gameRecoveryAvailable = false
+                    status = "Found the Xbox copy in \(Setup.tildePath(candidates[0])). Press Play to retry."
+                } else {
+                    xboxRecoveryCandidates = candidates
+                    status = "Found \(candidates.count) complete Xbox copies. Choose the one you want to use."
+                }
+            }
+        }
+    }
+
+    func adoptSteamCopy(_ candidate: SteamInstallCandidate) {
+        guard edition == .steam else { return }
+        do {
+            try SteamGameRecovery.adopt(candidate, steamDirectory: URL(fileURLWithPath: setup.steam.steamDirectory))
+            steamRecoveryCandidates = []
+            gameRecoveryAvailable = false
+            refreshChecks()
+            status = "Found Forza Horizon 6 in \(Setup.tildePath(candidate.gameDirectory)). The files stay on that drive; Steam is linked to them."
+        } catch {
+            status = "Could not reconnect that Steam copy: \(error.localizedDescription)"
+        }
+    }
+
+    func chooseXboxCopy(_ path: String) {
+        guard edition == .xbox, Setup(edition: .xbox, gameDirectory: path).xboxGameCheck.ok else { return }
+        gameDirectory = path
+        xboxRecoveryCandidates = []
+        gameRecoveryAvailable = false
+        status = "Using the Xbox copy in \(Setup.tildePath(path)). Press Play to retry."
     }
 
     func stopSteam() {
@@ -1155,6 +1236,15 @@ final class LauncherModel: ObservableObject {
     /// Stops a download or the sign-in; for the game, ends it (Xbox: every Wine process of its prefix; Steam: the game
     /// only, Steam stays).
     func stop() {
+        if activity == .preparing {
+            steamRecoveryTask?.cancel()
+            xboxRecoveryTask?.cancel()
+            steamRecoveryTask = nil
+            xboxRecoveryTask = nil
+            activity = .idle
+            status = "Search stopped."
+            return
+        }
         if activity == .game {
             userStoppedRun = true
             if edition == .steam {
@@ -1298,6 +1388,13 @@ final class LauncherModel: ObservableObject {
                 self.refreshSavedAccountStatus()
                 self.refreshChecks()
                 self.refreshSteamStatus()
+                if gameRun, code == 127, !self.userStoppedRun,
+                   self.edition == .steam || self.edition == .xbox {
+                    self.gameRecoveryAvailable = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+                        self?.searchForExistingGame()
+                    }
+                }
             }
         }
         do {

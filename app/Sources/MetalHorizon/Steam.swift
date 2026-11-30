@@ -50,11 +50,16 @@ struct SteamFiles {
             if line == "{" { depth += 1; continue }
             if line == "}" { depth -= 1; continue }
             guard depth == 1 else { continue }
-            let parts = line.split(separator: "\"", omittingEmptySubsequences: true).map(String.init)
-                .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+            let parts = quotedValues(line)
             if parts.count >= 2 { result[parts[0]] = parts[1] }
         }
         return result
+    }
+
+    static func quotedValues(_ line: String) -> [String] {
+        line.split(separator: "\"", omittingEmptySubsequences: true).map(String.init)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
     }
 }
 

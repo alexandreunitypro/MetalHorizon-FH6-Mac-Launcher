@@ -288,8 +288,8 @@ struct Setup {
             return Check(ok: false, text: "Choose a folder with a short path, such as ~/FH6",
                          fix: "Pick a real folder with a short path (~/FH6), not in iCloud Drive, then Download the Game.")
         }
-        let resolved = URL(fileURLWithPath: gameDirectory).resolvingSymlinksInPath().path
-        if resolved != gameDirectory {
+        let resolved = try? FileManager.default.destinationOfSymbolicLink(atPath: gameDirectory)
+        if let resolved {
             return Check(ok: false, text: "This folder is a link; choose the real folder (\(resolved))",
                          fix: "xodus resolves links, so the game folder itself must have the short name: pick \(resolved) or rename it.")
         }
