@@ -1364,7 +1364,9 @@ final class LauncherModel: ObservableObject {
                     if decision.restartXboxService {
                         NativeEngine.run("/usr/bin/pkill", ["-f", "xodus-service"])
                     }
-                    relaunch = self.autoRetry ? decision.relaunch : nil
+                    // Error 127 points to a missing executable/helper. Locate the install before retrying the same
+                    // broken path; other early engine stops keep the ordinary one-time retry.
+                    relaunch = self.autoRetry && code != 127 ? decision.relaunch : nil
                     if let last = decision.repairs.last, relaunch == nil { self.status += " MetalHorizon: \(last.title)." }
                 }
                 self.runRoute = nil
@@ -1380,7 +1382,7 @@ final class LauncherModel: ObservableObject {
                         guard let self, !self.isBusy else { return }
                         self.startGame(route: next)
                     }
-                } else if gameRun, let info = LogStore.sessions().first(where: { $0.id == newSession.id }) {
+                } else if gameRun, code != 127, let info = LogStore.sessions().first(where: { $0.id == newSession.id }) {
                     if let report = CrashReport.make(info, edition: self.edition) { self.offerCrashReport(report) }
                     else { self.offerFeedback(after: info) }
                 }
