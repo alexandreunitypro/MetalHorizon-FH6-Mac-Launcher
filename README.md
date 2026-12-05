@@ -10,6 +10,12 @@ Pass or Steam And your own exe., on Apple silicon. One app, one button, 60 frame
 
 **[⬇ Download the latest version](../../releases/latest)** · **[☕ Support it on Buy Me a Coffee](https://buymeacoffee.com/zaidalexandre)** · **[Report a problem](../../issues)**
 
+
+<p align="center">
+  <a href="../../releases/latest"><img width="250" src="Source/screenshots/assets/download.svg" alt="Download MetalHorizon X"></a>
+</p>
+
+
 Don't hesitate ton contribute to the project I take everything , put in the pull request I will check and ship it.
 
 I am committed to patching as many bugs as possible and resolving as many issues as I can: report them in
