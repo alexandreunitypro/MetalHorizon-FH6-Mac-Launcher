@@ -21,7 +21,6 @@ Pass or Steam And your own exe., on Apple silicon. One app, one button, 60 frame
 
 
 
-
 Don't hesitate ton contribute to the project I take everything , put in the pull request I will check and ship it.
 
 I am committed to patching as many bugs as possible and resolving as many issues as I can: report them in
