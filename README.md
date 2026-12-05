@@ -10,9 +10,10 @@ Pass or Steam And your own exe., on Apple silicon. One app, one button, 60 frame
 
 **[⬇ Download the latest version](../../releases/latest)** · **[☕ Support it on Buy Me a Coffee](https://buymeacoffee.com/zaidalexandre)** · **[Report a problem](../../issues)**
 
-
 <p align="center">
-  <a href="[../../releases/latest](https://github.com/alexandreunitypro/MetalHorizon-FH6-Mac-Launcher/releases/download/v3.1.0/MetalHorizon-3.1.0.zip)"><img width="250" src="[Source/screenshots/assets/download.svg](https://www.google.com/url?sa=t&source=web&rct=j&url=https%3A%2F%2Fwww.pngaaa.com%2Fdetail%2F5316593&ved=0CBcQjRxqFwoTCPCY_6v9vJgDFQAAAAAdAAAAABBW&opi=89978449)" alt="Download MetalHorizon X"></a>
+  <a href="https://github.com/alexandreunitypro/MetalHorizon-FH6-Mac-Launcher/releases/latest">
+    <img width="250" src="https://raw.githubusercontent.com/alexandreunitypro/MetalHorizon-FH6-Mac-Launcher/main/Source/screenshots/assets/download.svg" alt="Download MetalHorizon X">
+  </a>
 </p>
 
 
