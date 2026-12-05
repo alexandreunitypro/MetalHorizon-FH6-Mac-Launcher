@@ -5,6 +5,9 @@
 **The most complete way to play Forza Horizon 6 on a Mac: your own copy from the Xbox / Microsoft Store, PC Game
 Pass or Steam And your own exe., on Apple silicon. One app, one button, 60 frames a second on an M5 Pro.**
 
+**The project is really complex with enormous amount of variation and devices need your help report as much as possible contribute **
+
+
 **[⬇ Download the latest version](../../releases/latest)** · **[☕ Support it on Buy Me a Coffee](https://buymeacoffee.com/zaidalexandre)** · **[Report a problem](../../issues)**
 
 Don't hesitate ton contribute to the project I take everything , put in the pull request I will check and ship it.
