@@ -29,13 +29,13 @@ I am committed to patching as many bugs as possible and resolving as many issues
 Supporting the project can really push it forward; a lack of budget severely limits its development.
 
 Priorities:
-1- Redesign and major engine optimization, including the addition of new features.
+1- Redesign and major engine optimization, including the addition of new features. **IN PROGRESS NEXT ITERATION ON 20/12/26**
 
-2- Implement FSR4, FG (Frame Generation), and MetalDuck support for Forza Horizon.
+2- Implement FSR4, FG (Frame Generation), and MetalDuck support for Forza Horizon. **IN PROGRESS RELEASE ON 20/12/26**
 
-3- Get the local executable (.exe) working; please report any errors encountered.
+3- Get the local executable (.exe) working; please report any errors encountered. **IN PROGRESS**
 
-4- Resolve graphical issues.
+4- Resolve graphical issues.**ALMOST RESOLVED IN PROGRESS**
 
 In parallel: implement key features essential for the gaming experience, such as controller support, etc. Add the requested features without any complications, and fix bugs and errors as quickly as possible.
 
