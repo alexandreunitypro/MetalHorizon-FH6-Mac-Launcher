@@ -32,6 +32,8 @@ Priorities:
 
 4- Resolve graphical issues.**ALMOST RESOLVED IN PROGRESS**
 
+5- Many gamers have low-RAM systems, such as 16 GB, which alone doesn't meet modern game requirements. We are creating the world's first tool that directly optimizes game RAM and VRAM usage.
+
 In parallel: implement key features essential for the gaming experience, such as controller support, etc. Add the requested features without any complications, and fix bugs and errors as quickly as possible.
 
 In parallel: implement key features essential for the gaming experience, such as controller support, etc.
