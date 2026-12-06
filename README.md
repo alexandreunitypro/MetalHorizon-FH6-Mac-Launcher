@@ -188,12 +188,6 @@ details in [SPONSORS.md](SPONSORS.md).
   DirectX 12 shim, Wine patches, the native route and the Forza recipe.
 - [Ferestre](https://github.com/icex/ferestre), by icex: Wine patches for the Xbox edition.
 - Highball's Steam method (the window on DXMT with sync off, a silent client for games, a clean shutdown) and their
-  [DXMT build](https://github.com/gauthierpiarrette/dxmt); [DXMT](https://github.com/3Shain/dxmt) by 3Shain (MIT).
-- [MetalDuck](https://github.com/Lospi/MetalDuck), by Roberto Camargo (GPL-3.0): frame generation. Its window
-  capture, its use of Apple's frame interpolation model and its overlay are adapted in
-  [`app/Sources/MetalHorizon/FrameGeneration/`](app/Sources/MetalHorizon/FrameGeneration/).
-- prsloan's dual-stack socket fix for online play (highball-engine pull request #40).
-- [SDL](https://github.com/libsdl-org/SDL) (zlib) for controllers; [mingw-w64](https://www.mingw-w64.org) for the Steam engine.
 - [xodus](https://github.com/xodus-gaming/xodus) (GPL-3.0): Xbox packages and sign-in.
 - Wine, and CodeWeavers for the CrossOver sources (LGPL-2.1-or-later).
 - Apple's D3DMetal (Game Porting Toolkit).
