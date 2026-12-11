@@ -29,7 +29,7 @@ Supporting the project can really push it forward; a lack of budget severely lim
 Priorities:
 1- Redesign and major engine optimization, including the addition of new features. **IN PROGRESS NEXT ITERATION ON 20/12/26**
 
-2- Implement FSR4, FG (Frame Generation), and MetalDuck support for Forza Horizon. **IN PROGRESS RELEASE ON 20/12/26**
+2- Implement FSR4, FG (Frame Generation), Adding Forza Horizon 5 on Mac! and FH4 as early alpha. **IN PROGRESS RELEASE ON 20/12/26**
 
 3- Get the local executable (.exe) working; please report any errors encountered. **IN PROGRESS**
 
