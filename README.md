@@ -21,27 +21,8 @@ Pass or Steam And your own exe., on Apple silicon. One app, one button, 60 frame
 
 
 
-Don't hesitate ton contribute to the project I take everything , put in the pull request I will check and ship it.
-
 I am committed to patching as many bugs as possible and resolving as many issues as I can: report them in
 [Issues](../../issues), and I will release a fix within 24 hours between Friday and the whole week ends only otherwise except a fix by Friday. Don't hesitate—be demanding! Please point out the slightest disturbance or imperfection, and I will be happy to take care of it.
-
-Supporting the project can really push it forward; a lack of budget severely limits its development.
-
-Priorities:
-1- Redesign and major engine optimization, including the addition of new features. **IN PROGRESS NEXT ITERATION ON 20/12/26**
-
-2- Implement FSR4, FG (Frame Generation), Adding Forza Horizon 5 on Mac! and FH4 as early alpha. **IN PROGRESS RELEASE ON 20/12/26**
-
-3- Get the local executable (.exe) working; please report any errors encountered. **IN PROGRESS**
-
-4- Resolve graphical issues.**ALMOST RESOLVED IN PROGRESS**
-
-5- Many gamers have low-RAM systems, such as 16 GB, which alone doesn't meet modern game requirements. We are creating the world's first **Mac** tool that directly optimizes game RAM and VRAM usage.
-
-In parallel: implement key features essential for the gaming experience, such as controller support, etc. Add the requested features without any complications, and fix bugs and errors as quickly as possible.
-
-In parallel: implement key features essential for the gaming experience, such as controller support, etc.
 
 Forza Horizon 5, 4, 3, 2 and 1 support is coming very soon, and Forza Motorsport (2023) as a world first.
 
