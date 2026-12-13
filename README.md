@@ -15,27 +15,98 @@ Pass or Steam And your own exe., on Apple silicon. One app, one button, 60 frame
 
 ## [⬇ Download the latest version](../../releases/latest)**
 
+> ## 🎄 MetalHorizon X 4.0, the last update of 2026
+> **I am taking a break until next year.** Thank you for playing with MetalHorizon, and for your reports, your coffees and
+> your stars: they brought it this far. **If it made your Mac a gaming machine, [leave a star ⭐](../../stargazers)**: that is
+> how other players find the project, and what takes it further. Merry Christmas, happy new year 2027, and beautiful roads
+> to all of you.
+>
+> Reports still arrive during the break (Help › Report a Problem in the app): they will be read when I am back.
 
+## What 4.0 brings
 
+| | |
+|---|---|
+| **Snow Leopard Engine 3.0** | Built around **D3DMetal 4**, Apple's own Direct3D 12, running natively on Apple silicon: no Rosetta anywhere. Drawing is handed to the graphics chip **5 times faster** than with the engine before, and the game's calls into Windows cost 3 to 7 times less. |
+| **MetalFX** | Choose DLSS in the game's own video settings: Apple's MetalFX draws it. |
+| **The Paddock** | A whole window around the race: controllers, telemetry, captures, picture, performance, online, extensions, files and saves, Doctor. |
+| **A Doctor for your own copy** | You have the game on a disk already? It is examined to its last file: 16,746 files in about a second, and every byte of its 171 GB in under a minute on an M5 Pro's own disk. |
+| **Forza Horizon 5** | Joins Forza Horizon 6, from Xbox, Steam or a local copy. New, and not yet played from start to finish by this project: tell us how it goes. |
+| **Text 20 % larger** | The window is read from a chair, with a controller in the hands. |
 
+## Everything inside
 
+**🎮 Play**
+- **Your own copy, wherever it comes from**: Xbox / Microsoft Store, PC Game Pass, Steam, or a copy already on your disk. One
+  button always does the next step.
+- **It downloads the Xbox copy itself**, from Xbox's servers with your own licence: percent, speed, time left, a download that
+  survives network cuts, and one that can wait for the night, between two hours you choose.
+- **Your Xbox account, all of it**: online races, cloud saves, add-ons, VIP and Car Pass.
+- **D3DMetal 4 installs by itself** once you accept Apple's licence. **Vulkan** (vkd3d-proton and KosmicKrisp, on Metal 4) stays
+  one click away, for the day the game needs it, and takes over by itself, saying so, after repeated failures.
+- **HDR** and the game's **surround sound**, mixed for the Mac's speakers and headphones.
+- **Steam for Mac**: if you have CrossOver, NotProton runs both games from the Mac's own Steam. MetalHorizon fetches it, checks
+  it and sets it up.
 
+**🕹 Controllers and wheels**
+- **627 controller models known by name**, on USB or Bluetooth: Xbox, PlayStation, Switch Pro, 8BitDo and the others.
+- Every button, stick curve, trigger and paddle can be set, for each game and each controller. A change is in the race at once.
+- **The road in your hands**: DualSense triggers that harden as the brakes bite, gears you feel, the game's sound in the motors.
+- **Steer by leaning the controller**, one-handed and worn-stick profiles, sequences, a second layer of buttons.
+- **A ring of shortcuts over the race**: a photo, the music, the sound, the last moments saved.
+- **The Mac from the sofa**: the controller moves the pointer, a keyboard appears on screen, and you can dictate.
+- **Racing wheels**: force feedback and pedals for Logitech G29, G27 and G25, and for bases that speak standard force feedback
+  (MOZA, Simucube, Asetek, Cammus…). Every other wheel steers, with all its axes and buttons.
 
-I am committed to patching as many bugs as possible and resolving as many issues as I can: report them in
-[Issues](../../issues), and I will release a fix within 24 hours between Friday and the whole week ends only otherwise except a fix by Friday. Don't hesitate—be demanding! Please point out the slightest disturbance or imperfection, and I will be happy to take care of it.
+**📊 Telemetry**
+- Speed, revs, G forces and tyres, in the window, over the race, or **on your phone**: scan a code and it is a dashboard. The same
+  page goes over your picture in OBS.
+- **Every lap kept and compared metre by metre** on the map; sprints time themselves.
+- **A race engineer in your ear**: lap times, gaps, places, tyres that overheat, said aloud while you drive.
+- **A tune page** that says what to change from the way you drive.
 
-Forza Horizon 5, 4, 3, 2 and 1 support is coming very soon, and Forza Motorsport (2023) as a world first.
+**📸 Captures and picture**
+- Up to the last five minutes are always ready: one button saves them, with the sound, after the jump you did not expect to land.
+- **Sharpness, light and colour** over the game's image, for a tenth of a millisecond a frame (with Vulkan), tried on the game by
+  night and by day, at full size.
 
-## 60 fps on an M5 Pro
+**🌍 Online**
+- Five seconds say how your network looks to the other players, why the convoy does not form, and what to change. It can open the
+  game's port on your router while MetalHorizon is open. The season's countdown and Xbox's own state are beside it.
 
-On a MacBook Pro with an **M5 Pro** (48 GB, macOS 27.2.1), the Xbox edition holds its **60 fps** cap on
-**Blackwell Engine Native**, online, with other players around: Metal HUD at 60 fps, GPU at 90 %, over a 35-minute
-session (22 November 2026, 1920×1080, the Very High preset MetalHorizon starts the game with).
+**🧩 Extensions, files and saves**
+- Every car pack, pass and expansion of both games in one place, with its price in its own store.
+- **Your progress is copied** before each game when it changed: thirty copies kept, one click puts one back.
+- **160 GB moved once**: to another disk without downloading again, each file read back and compared.
 
-Blackwell Engine Native is the best engine there is to play Forza on a Mac: Wine for arm64 with FEX, vkd3d-proton
-and KosmicKrisp on Metal 4, Highball's native route, plus MetalHorizon's Xbox patches. No Rosetta, so none of the
-hitch the game's copy protection causes about once a second under Rosetta. MetalHorizon picks it by itself on a Mac
-that can run it (Settings › Graphics to choose).
+**📈 Performance**
+- After each game: its frames, its worst moments, its hitches, and **what a setting really costs on your Mac**, two games side by
+  side. What the rest of the Mac does to the game, program by program.
+- **S-MODE**, which spends the Mac's free memory on speed, is being finished: greyed in 4.0, it comes in a future version.
+
+**🩺 It looks after itself**
+- **The Doctor knows 626 problems**: this Mac, its applications, the engine, the game's settings, the network, and the codes the
+  game shows. It looks before and after each game, mends what it can and explains the rest. Type a code, it says what it means.
+- **The Autopilot** checks before every Play, starts a failed game again once, and shows all it did.
+- **It updates itself**, the engine and D3DMetal included, and keeps your settings, your sign-in and your game.
+- **An MCP server** with 30 tools (Help › Connect an AI Assistant): an assistant such as Claude can diagnose your last games and
+  change settings with your agreement.
+
+**🍎 Made for the Mac**
+- A black-glass window, snow behind it in winter, a menu bar, links and shortcuts, an icon of its own for each game.
+- 34 languages; the newest pages are in English and French.
+
+## Your own copy: what MetalHorizon does, and does not do
+
+The **Local** tab starts a copy of the game you already have. Its Doctor checks the program, the libraries it needs, every file of
+the game, the disk and the Windows folder around it; it repairs a damaged or incomplete copy from your original, file by file; and
+it can hand the files to Steam, so that they need not be downloaded again.
+
+- **You are responsible for that copy.** MetalHorizon and its author take no responsibility for its licence, for what its files
+  contain, for its saves, or for what it does on your Mac.
+- **No help with copies altered to run without their store.** MetalHorizon bypasses no protection, and says so when it meets one.
+- **Recommended: the game from Steam, the Microsoft Store or Game Pass.** It is the one that stays up to date, plays online and
+  keeps your progress.
 
 ## Why MetalHorizon X
 
@@ -44,142 +115,90 @@ that can run it (Settings › Graphics to choose).
 | Xbox / Microsoft Store copy | ✅ | – | – |
 | PC Game Pass | ✅ | – | – |
 | Steam copy | ✅ | ✅ | ✅ |
+| A copy already on your disk | ✅ with a Doctor of its own | – | – |
 | Downloads the game for you | ✅ from Xbox's servers, resumes after a cut | through Steam | through Steam |
 | Your add-ons, VIP and Car Pass in the Xbox copy | ✅ | – | – |
-| Native engine, no once-a-second hitch | ✅ Xbox and Steam copy  | ✅ | ✅ |
 | Setting up | one button: the app installs the engine, D3DMetal and Steam | an app, with a recipe for the game | a step-by-step guide in the Terminal |
 
-Highball and fh6-mac-fix as their own pages describe them on 22 November 2026: both run the Steam copy of the game.
-They are fine projects, and MetalHorizon is built on Highball's work (see [Credits](#credits)).
-
-**What no other Mac route does:**
-- **It plays the copy you already own, wherever you bought it.** An Xbox / Microsoft Store copy, a Game Pass plan
-  that includes the game, or Steam. A copy already on the Mac or on an external disk is found by itself.
-- **It downloads the Xbox copy itself**, from Xbox's servers with your own licence, as the Xbox app does on Windows:
-  a real progress bar (percent, GB, speed, time left), a download that survives network cuts and picks up where it
-  stopped, the room checked before it starts, the Mac kept awake.
-- **Your Xbox account, all of it:** online play, cloud saves, your add-ons, VIP and Car Pass recognised in the game
-  (confirmed by a player, issue #18), your own profile picture.
-
-## Everything inside
-
-**Play**
-- **Blackwell Engine Native** on Apple silicon (Xbox edition), **Blackwell Engine 1.4** with Apple's D3DMetal under
-  Rosetta (both editions). On Rosetta, the **Blackwell Pacer** cuts the freezes every ten seconds or so, and the
-  **Trap Boost** shortens the copy protection's hitch. Both tune themselves: there is nothing to set.
-- **Frame generation** from [MetalDuck](https://github.com/Lospi/MetalDuck) (Settings › Graphics): 2×, 3× or 4×
-  the frames on screen, through Apple's frame interpolation model.
-- A frame cap, Apple's Metal HUD, MetalFX upscaling (the game then offers DLSS).
-- The game's 7.1.4 surround sound, mixed for the Mac's speakers and headphones by Apple's spatial mixer.
-
-**Controllers**
-- Xbox, PlayStation (on Bluetooth too), Switch Pro, 8BitDo and generic pads, through GameInput as on Windows.
-
-**Looks after itself**
-- **The Doctor** knows 44 problems (damaged components, the Xbox service, the network and the clock, a moved game
-  folder, a full disk, memory, the Wine prefix...), each with treatments tried in order: automatically when it is
-  safe, with one click when it touches your files.
-- **The Autopilot** checks before every Play, reads every run, relaunches a failed start once, moves the game to the
-  other engine after two failures, turns off an option that crashed it, and shows all it did under *Fixed by
-  MetalHorizon*. It never touches your saves, your sign-in or the game's files.
-- After each run, 42 known errors are recognised and explained with what to do. **Export Diagnostics** writes a zip,
-  secrets removed, for an issue.
-- **It updates itself:** each time it opens, it installs a newer version once nothing is running, and the engines
-  it needs, keeping your settings, sign-in and game.
-- An MCP server (Help › Connect an AI Assistant): 30 tools that let an assistant such as Claude diagnose the last
-  runs, explain a pasted error, check the network, Steam, the controllers and the components, and change settings
-  with your agreement.
-
-**Made for the Mac**
-- A black-glass window with one button that always does the next step.
-- In your Mac's language: 34 languages, from Arabic to Vietnamese (Settings › General › Language to choose another).
+Highball and fh6-mac-fix as their own pages described them on 22 November 2026. They are fine projects, and MetalHorizon owes a lot
+to Highball's work (see [Credits](#credits)).
 
 ## Get started
 
 **You need**
-- An Apple silicon Mac with **macOS 27** or later. From 24 GB of memory MetalHorizon picks Blackwell Engine Native
-  by itself; with less, the game plays on the Rosetta engine.
-- About **170 GB** free for the Xbox copy (the game takes 161 GB), outside iCloud Drive.
-- Your own Forza Horizon 6: Xbox / Microsoft Store on your Microsoft account, a PC Game Pass plan that includes it,
-  or Steam.
+- An Apple silicon Mac (M1 or later) with **macOS 27**. 16 GB of memory is a start, 24 GB and more is comfortable.
+- About **175 GB** free for the Xbox copy, on an SSD, outside iCloud Drive.
+- Your own Forza Horizon 6 (or 5).
 
-Nothing else: MetalHorizon downloads Blackwell Engine and Apple's D3DMetal 4 by itself (once you accept Apple's
-licence). No CrossOver, nothing to download by hand.
+Nothing else: MetalHorizon downloads Snow Leopard Engine and Apple's D3DMetal 4 by itself. No CrossOver, nothing to download by hand.
 
-**First start**: unzip, move **MetalHorizon** to Applications, then right-click it › **Open** the first time (it is
-not notarized yet). Say which copy you own, then follow the button:
-- **Xbox / Microsoft Store or Game Pass**: Install the Engine, Sign In with Microsoft (on Microsoft's own page, with
-  a code), Download the Game, **Play**.
-- **Steam**: Install the Engine, Install Steam (in its own Wine prefix), Open Steam and sign in; Steam's install
-  window for the game opens by itself. Then **Play**: Steam starts the game, as on Windows. The first time, the game
-  asks you to sign in to Xbox with a code at microsoft.com/link, and keeps it after that.
+**First start**: unzip, move **MetalHorizon** to Applications, then open it. It is not notarized yet: the first time, macOS asks you
+to confirm in System Settings › Privacy & Security › **Open Anyway**. Then follow the button:
+- **Xbox / Microsoft Store or Game Pass**: Install the Engine, Sign In with Microsoft (on Microsoft's own page), Download the Game,
+  **Play**.
+- **Steam**: Install the Engine, Install Steam, sign in to Steam, then **Play**: Steam starts the game, as on Windows.
+- **Local**: choose the game's program in its folder, then **Play**.
+
+The first race is the slowest: the game prepares its shaders. Let its bar finish once.
 
 ## How it works
 
 ```
-forzahorizon6.exe        Xbox: decrypted in memory by xodus, never written to disk. Steam: started by Steam.
- └─ Blackwell Engine     Wine 11 from CrossOver 26.3's LGPL sources + Ferestre + Highball + MetalHorizon's patches
-     ├─ Native           Apple silicon: Wine 11.18 arm64 + FEX, vkd3d-proton on KosmicKrisp (Metal 4)
-     ├─ Rosetta          x86-64: Apple's D3DMetal 4 behind Highball's DirectX 12 shim, the Pacer and the Trap Boost
-     ├─ xgameruntime     Xbox edition: sign-in, store, cloud saves through xodus-service (the Steam game brings its own)
-     ├─ GameInput        controllers as on Windows, from XInput, SDL2 and macOS's own pads
-     └─ Core Audio       the game's surround mixed for the Mac's speakers
+forzahorizon6.exe          Xbox: unlocked in memory with your licence, never written to disk. Steam: started by Steam.
+ └─ Snow Leopard Engine 3  everything below is Apple silicon code: no Rosetta
+     ├─ Wine 12.0-rc1      Windows' side, with more than a hundred patches for this game
+     ├─ FEX                translates the game's Intel code
+     ├─ D3DMetal 4         Apple's Direct3D 12 on Metal, with MetalFX (the default)
+     ├─ Vulkan             vkd3d-proton on KosmicKrisp, on Metal 4 (the backup)
+     ├─ xgameruntime       Xbox sign-in, store and cloud saves, through xodus-service
+     └─ GameInput          controllers and wheels as on Windows
 ```
 
-## What it does and does not do
+## Good to know
 
-- **The game's files are never modified or redistributed**, and the executable is not patched.
-- **The copy protection, the licence check and the anti-cheat are not bypassed.** The game accepts its own licence;
-  every fix lives in the compatibility layer.
-- [xodus](https://github.com/xodus-gaming/xodus) decrypts the Xbox package with your own account's licence, as the
-  Xbox app does on Windows. The files stay encrypted on disk.
-- **Your Microsoft password never goes through MetalHorizon.** You sign in on Microsoft's own page; the account is
-  kept in the macOS Keychain.
-- As in Highball's recipe, the game is shown an NVIDIA GPU (RTX 4070), so its hardware check passes.
-- Nothing from CrossOver.app is used. Apple's D3DMetal is downloaded unmodified, only after you accept Apple's licence.
+- **The game's files are never altered or redistributed.** The copy protection, the licence check and the anti-cheat are not
+  bypassed: the game accepts its own licence, and every fix lives in the compatibility layer.
+- **Your Microsoft password never goes through MetalHorizon.** You sign in on Microsoft's own page; the account stays in the macOS
+  Keychain.
+- The game is shown an NVIDIA RTX 4070 (with D3DMetal) or an Intel Arc A750 (with Vulkan), so that its hardware check passes.
+- Apple's D3DMetal is used as Apple made it, only after you accept Apple's licence. Nothing from CrossOver.app is used.
+- This is unofficial software. Nobody can promise that Microsoft will never act on an account used this way, especially online. Use it
+  at your own risk.
 
-This is unofficial software. Nobody can promise Microsoft will never act on an account used this way, especially
-online. Use it at your own risk.
-
-## Known limits
-
-- The app is ad-hoc signed, not notarized yet: macOS asks you to confirm the first launch.
-- The Steam edition plays on the Rosetta engine for now, and is tested by players: this project has no Steam copy of
-  the game. Please report back.
-- Under Rosetta, the copy protection's short hitch about once a second remains, shorter with the Trap Boost; the
-  native engine has none.
-- Leave the game's ray tracing options off: changing them has crashed it (FHE11).
-- Near foliage can look dark on the D3DMetal route: the cause is narrowed down, not fixed yet.
-- The detailed messages (diagnostics, repairs, the Doctor) are in English.
+**Known limits in 4.0**
+- D3DMetal 4 is a beta of Apple's. If the game stops with it, MetalHorizon offers Vulkan, and Settings › Graphics has the choice.
+- Leave the game's ray tracing off.
+- Wheels whose force feedback goes through their makers' own Windows drivers (Thrustmaster, Fanatec, Logitech G920, G923, PRO) steer
+  without it.
+- Part of the Doctor's older explanations are in English only.
 
 ## Support the project
 
-Every build is free and public, the same day, for everyone. Your support pays for an Apple Developer account (so
-macOS opens the app without warnings) and for the time spent fixing stutter and graphics bugs. Thank you!
+Every build is free and public, the same day, for everyone. Your support pays for the time spent finding why a picture stops for half a
+second, and for an Apple Developer account, so that macOS opens the app without a warning.
 
-**[☕ Support it on Buy Me a Coffee](https://buymeacoffee.com/zaidalexandre)** (also the app's Support Me button);
-details in [SPONSORS.md](SPONSORS.md).
-
-## Docs
-
-- [`engine/README.md`](engine/README.md): Blackwell Engine, its patches and how it is built
-- [`docs/XODUS-ROBUSTNESS.md`](docs/XODUS-ROBUSTNESS.md): the 50 changes that make the download and the Xbox sign-in sturdy
-- [`docs/PASSATION-IA.md`](docs/PASSATION-IA.md): full history, evidence, tools, open questions (French)
-- [`docs/ANALYSE-FH6-STORE-MACOS.md`](docs/ANALYSE-FH6-STORE-MACOS.md): technical analysis of the Store edition (French)
-- [`docs/DEVELOPPEMENT.md`](docs/DEVELOPPEMENT.md): developer notes and test commands (French)
+**[☕ Support it on Buy Me a Coffee](https://buymeacoffee.com/zaidalexandre)** (also the cup at the top of the app's window) ·
+**[⭐ Star the project](../../stargazers)** · details in [SPONSORS.md](SPONSORS.md).
 
 ## Credits
 
-  [highball-engine](https://github.com/gauthierpiarrette/highball-engine), by Gauthier Piarrette (GPL-3.0): the
-  DirectX 12 shim, Wine patches, the native route and the Forza recipe.
+- [Highball](https://github.com/gauthierpiarrette/highball-engine), by Gauthier Piarrette (GPL-3.0): Wine patches, the native route and
+  its Steam method.
 - [Ferestre](https://github.com/icex/ferestre), by icex: Wine patches for the Xbox edition.
-- Highball's Steam method (the window on DXMT with sync off, a silent client for games, a clean shutdown) and their
 - [xodus](https://github.com/xodus-gaming/xodus) (GPL-3.0): Xbox packages and sign-in.
-- Wine, and CodeWeavers for the CrossOver sources (LGPL-2.1-or-later).
-- Apple's D3DMetal (Game Porting Toolkit).
+- [Wine](https://www.winehq.org), and CodeWeavers for CrossOver's sources (LGPL-2.1-or-later); [FEX](https://fex-emu.com);
+  [vkd3d-proton](https://github.com/HansKristian-Work/vkd3d-proton), [DXVK](https://github.com/doitsujin/dxvk) and
+  [Mesa](https://www.mesa3d.org)'s KosmicKrisp; [SDL](https://libsdl.org).
+- Apple's D3DMetal and MetalFX (Game Porting Toolkit 4).
 
-Unofficial. Not affiliated with or endorsed by Microsoft, Xbox, Valve, Playground Games, Apple, CodeWeavers or
-NVIDIA. Forza Horizon and Xbox are trademarks of Microsoft.
+## Docs
+
+- [`docs/XODUS-ROBUSTNESS.md`](docs/XODUS-ROBUSTNESS.md): the 50 changes that make the download and the Xbox sign-in sturdy
+- [`docs/ANALYSE-FH6-STORE-MACOS.md`](docs/ANALYSE-FH6-STORE-MACOS.md): technical analysis of the Store edition (French)
+- [`engine/README.md`](engine/README.md) and [`docs/PASSATION-IA.md`](docs/PASSATION-IA.md): the first engines and their history
+
+Unofficial. Not affiliated with or endorsed by Microsoft, Xbox, Valve, Playground Games, Apple, CodeWeavers or NVIDIA. Forza Horizon and
+Xbox are trademarks of Microsoft.
 
 ## License
 
