@@ -7,9 +7,6 @@ Pass or Steam And your own exe., on Apple silicon. One app, one button, 60 frame
 
 ## REDEFINING THE FUTURE OF MAC GAMING WITH INDUSTRY-LEADING SOFTWARE.
 
-**The project is really complex with enormous amount of variation and devices need your help report as much as possible contribute**
-
-
 **[⬇ Download the latest version](../../releases/latest)** · **[☕ Support it on Buy Me a Coffee](https://buymeacoffee.com/zaidalexandre)** · **[Report a problem](../../issues)**
 
 
