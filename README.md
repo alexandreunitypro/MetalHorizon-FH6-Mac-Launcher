@@ -132,7 +132,7 @@ to Highball's work (see [Credits](#credits)).
 
 Nothing else: MetalHorizon downloads Snow Leopard Engine and Apple's D3DMetal 4 by itself. No CrossOver, nothing to download by hand.
 
-**First start**: unzip, move **MetalHorizon** to Applications, then open it. It is not notarized yet: the first time, macOS asks you
+**First start**: download **[MetalHorizon-4.0.0.dmg](../../releases/download/v4.0.0/MetalHorizon-4.0.0.dmg)**, open it, drag **MetalHorizon** onto Applications, then open it. It is not notarized yet: the first time, macOS asks you
 to confirm in System Settings › Privacy & Security › **Open Anyway**. Then follow the button:
 - **Xbox / Microsoft Store or Game Pass**: Install the Engine, Sign In with Microsoft (on Microsoft's own page), Download the Game,
   **Play**.
