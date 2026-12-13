@@ -20,6 +20,17 @@ Pass or Steam And your own exe., on Apple silicon. One app, one button, 60 frame
 >
 > Reports still arrive during the break (Help › Report a Problem in the app): they will be read when I am back.
 
+## Credits
+
+- [Highball](https://github.com/gauthierpiarrette/highball-engine), by Gauthier Piarrette (GPL-3.0): Wine patches, the native route and
+  its Steam method.
+- [Ferestre](https://github.com/icex/ferestre), by icex: Wine patches for the Xbox edition.
+- [xodus](https://github.com/xodus-gaming/xodus) (GPL-3.0): Xbox packages and sign-in.
+- [Wine](https://www.winehq.org), and CodeWeavers for CrossOver's sources (LGPL-2.1-or-later); [FEX](https://fex-emu.com);
+  [vkd3d-proton](https://github.com/HansKristian-Work/vkd3d-proton), [DXVK](https://github.com/doitsujin/dxvk) and
+  [Mesa](https://www.mesa3d.org)'s KosmicKrisp; [SDL](https://libsdl.org).
+- Apple's D3DMetal and MetalFX (Game Porting Toolkit 4).
+
 ## What 4.0 brings
 
 | | |
@@ -177,16 +188,6 @@ second, and for an Apple Developer account, so that macOS opens the app without 
 **[☕ Support it on Buy Me a Coffee](https://buymeacoffee.com/zaidalexandre)** (also the cup at the top of the app's window) ·
 **[⭐ Star the project](../../stargazers)** · details in [SPONSORS.md](SPONSORS.md).
 
-## Credits
-
-- [Highball](https://github.com/gauthierpiarrette/highball-engine), by Gauthier Piarrette (GPL-3.0): Wine patches, the native route and
-  its Steam method.
-- [Ferestre](https://github.com/icex/ferestre), by icex: Wine patches for the Xbox edition.
-- [xodus](https://github.com/xodus-gaming/xodus) (GPL-3.0): Xbox packages and sign-in.
-- [Wine](https://www.winehq.org), and CodeWeavers for CrossOver's sources (LGPL-2.1-or-later); [FEX](https://fex-emu.com);
-  [vkd3d-proton](https://github.com/HansKristian-Work/vkd3d-proton), [DXVK](https://github.com/doitsujin/dxvk) and
-  [Mesa](https://www.mesa3d.org)'s KosmicKrisp; [SDL](https://libsdl.org).
-- Apple's D3DMetal and MetalFX (Game Porting Toolkit 4).
 
 ## Docs
 
