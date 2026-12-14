@@ -10,7 +10,7 @@ Pass or Steam And your own exe., on Apple silicon. One app, one button, 60 frame
 **[⬇ Download the latest version](../../releases/latest)** · **[☕ Support it on Buy Me a Coffee](https://buymeacoffee.com/zaidalexandre)** · **[Report a problem](../../issues)**
 
 
-## [⬇ Download the latest version](../../releases/latest)**
+## [⬇ Download the latest version](../../releases/latest)
 
 > ## 🎄 MetalHorizon X 4.0, the last update of 2026
 > **I am taking a break until next year.** Thank you for playing with MetalHorizon, and for your reports, your coffees and
