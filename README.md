@@ -26,8 +26,8 @@ Pass or Steam And your own exe., on Apple silicon. One app, one button, 60 frame
   its Steam method.**
 - **[[Ferestre](https://github.com/icex/ferestre), by icex: Wine patches for the Xbox edition.**
 - **[[xodus](https://github.com/xodus-gaming/xodus) (GPL-3.0): Xbox packages and sign-in.**[
-- [Wine](https://www.winehq.org), and CodeWeavers for CrossOver's sources (LGPL-2.1-or-later); [FEX](https://fex-emu.com);**[
-  **[[vkd3d-proton](https://github.com/HansKristian-Work/vkd3d-proton), [DXVK](https://github.com/doitsujin/dxvk) and
+- **[[Wine](https://www.winehq.org), and CodeWeavers for CrossOver's sources (LGPL-2.1-or-later); [FEX](https://fex-emu.com);[**[
+  **[[vkd3d-proton](https://github.com/HansKristian-Work/vkd3d-proton), [DXVK](https://github.com/doitsujin/dxvk) and**[
   **[[Mesa](https://www.mesa3d.org)'s KosmicKrisp; [SDL](https://libsdl.org).**[
 - **[Apple's D3DMetal and MetalFX (Game Porting Toolkit 4).**[
 
