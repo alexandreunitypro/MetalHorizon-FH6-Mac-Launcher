@@ -1,4 +1,4 @@
-<img width="1728" height="1117" alt="Screenshot 2026-12-16 at 20 24 58" src="https://github.com/user-attachments/assets/1eb9756f-3655-4b83-8325-4f6c44cfb960" />
+
 # MetalHorizon X
 <img width="1351" height="898" alt="Capture d’écran 2026-11-24 à 21 32 01" src="https://github.com/user-attachments/assets/187382e9-b001-401e-8cb9-d68d7468cd88" />
 *GAMEPLAY on the M5 Max 64Gb MacBook Pro at Max settings on next version Snow Leopard engine in S-MODE .
