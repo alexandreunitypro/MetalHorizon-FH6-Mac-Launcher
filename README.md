@@ -1,3 +1,4 @@
+<img width="1728" height="1117" alt="Screenshot 2026-12-16 at 20 24 58" src="https://github.com/user-attachments/assets/1eb9756f-3655-4b83-8325-4f6c44cfb960" />
 # MetalHorizon X
 <img width="1351" height="898" alt="Capture d’écran 2026-11-24 à 21 32 01" src="https://github.com/user-attachments/assets/187382e9-b001-401e-8cb9-d68d7468cd88" />
 *GAMEPLAY on the M5 Max 64Gb MacBook Pro at Max settings on next version Snow Leopard engine in S-MODE .
@@ -11,6 +12,8 @@ Pass or Steam And your own exe., on Apple silicon. One app, one button, 60 frame
 
 
 ## [⬇ Download the latest version](../../releases/latest)
+
+<img width="1728" height="1117" alt="Screenshot 2026-12-16 at 20 24 58" src="https://github.com/user-attachments/assets/ea2f919a-c0e5-4fe3-82d5-c5ec39a38a3b" />
 
 > ## 🎄 MetalHorizon X 4.0, the last update of 2026
 > **I am taking a break until next year.** Thank you for playing with MetalHorizon, and for your reports, your coffees and
