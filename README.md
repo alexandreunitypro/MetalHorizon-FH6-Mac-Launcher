@@ -19,16 +19,32 @@ Pass or Steam And your own exe., on Apple silicon. One app, one button, 60 frame
 > to all of you.
 >
 > Reports still arrive during the break (Help › Report a Problem in the app): they will be read when I am back.
+# Credits
 
-## Credits
+**This engine stands on the work of these people and projects. Without them it would not exist. Thank you.**
 
-## - **[Highball](https://github.com/gauthierpiarrette/highball-engine), by Gauthier Piarrette (GPL-3.0): Wine patches, the native route and
-## - **[[Ferestre](https://github.com/icex/ferestre), by icex: Wine patches for the Xbox edition.**
-## - **[[xodus](https://github.com/xodus-gaming/xodus) (GPL-3.0): Xbox packages and sign-in.**[
-## - **[[Wine](https://www.winehq.org), and CodeWeavers for CrossOver's sources (LGPL-2.1-or-later); [FEX](https://fex-emu.com);[**[
-##  **[[vkd3d-proton](https://github.com/HansKristian-Work/vkd3d-proton), [DXVK](https://github.com/doitsujin/dxvk) and**[
-##  **[[Mesa](https://www.mesa3d.org)'s KosmicKrisp; [SDL](https://libsdl.org).**[
-## - **[Apple's D3DMetal and MetalFX (Game Porting Toolkit 4).**[
+| | By | What it brings | Licence |
+|---|---|---|---|
+| **[Highball](https://github.com/gauthierpiarrette/highball-engine)** | **Gauthier Piarrette** and contributors | The native Apple silicon route this engine follows: 35 patches to Wine, 34 to FEX, 14 to vkd3d-proton and DXVK, 8 to KosmicKrisp, the host libraries, and the signed Wine loader | LGPL-2.1-or-later for Wine, each component's own for the rest |
+| **[Wine](https://www.winehq.org)** | **The Wine project** and its contributors | Windows' side of everything | LGPL-2.1-or-later |
+| **[CodeWeavers](https://www.codeweavers.com)** | **CodeWeavers** | A large part of Wine's development, and CrossOver's published sources, from which the D3DMetal window support and msync come | LGPL-2.1-or-later |
+| **D3DMetal and MetalFX** | **Apple** | Direct3D 12 on Metal. A separate download, as Apple made it, under Apple's own licence | Apple's |
+| **[FEX](https://fex-emu.com)** | **The FEX-Emu team** | Runs the game's Intel code on Apple silicon | MIT |
+| **[vkd3d-proton](https://github.com/HansKristian-Work/vkd3d-proton)**, dxil-spirv | **Hans-Kristian Arntzen** and contributors | Direct3D 12 on Vulkan | LGPL-2.1, MIT |
+| **[DXVK](https://github.com/doitsujin/dxvk)**, dxbc-spirv | **Philip Rebohle** and contributors | Direct3D 11 on Vulkan | zlib, MIT |
+| **[Mesa](https://www.mesa3d.org)**, KosmicKrisp | **LunarG**, **Google** and the Mesa project | Vulkan on Metal | MIT |
+| **[steamac](https://github.com/fxgl/steamac)** | **FX GAMES FZ LLC**, Willie Abrams, Junmin Lee, Brian Misiak, Matthew Periut and others | 49 patches to KosmicKrisp | Apache-2.0, MIT for the Mesa patches |
+| **[xodus](https://github.com/xodus-gaming)** | **The xodus project**, **Olivia Ryan** | The Xbox Gaming Runtime on Wine, Xbox packages and sign-in | LGPL-2.1 for the runtime, GPL-3.0 for xodus |
+| **[Ferestre](https://github.com/icex/ferestre)** | **icex** | The Xbox edition of Forza on Wine | MIT |
+| **[msync](https://github.com/marzent/wine-msync)** | **Marc-Aurel Zent**, after **Zebediah Figura**'s esync | Fast synchronization on macOS | LGPL-2.1-or-later |
+
+### The people behind single fixes
+
+- **[prsloan](https://github.com/prsloan)** wrote the fix that lets Forza Horizon 6 join online races ([highball-engine #40](https://github.com/gauthierpiarrette/highball-engine/pull/40)). It is used here as written.
+- **[Inesh Dey](https://github.com/ineshd)** tracked down the Metal bug behind the black buildings ([highball-engine #35](https://github.com/gauthierpiarrette/highball-engine/pull/35)), and wrote one of the FEX patches.
+- **Tarik Caramanico** wrote another of the FEX patches.
+- **[Mathias Kowoll](https://github.com/MathiasKowoll/MacGameFix)** (MacGameFix) found the Rosetta freeze that the earlier Blackwell engines worked around.
+
 
 ## What 4.0 brings
 
