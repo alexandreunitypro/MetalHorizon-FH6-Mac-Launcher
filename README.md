@@ -12,7 +12,7 @@ Pass or Steam And your own exe., on Apple silicon. One app, one button, 60 frame
 
 
 ## [⬇ Download the latest version](../../releases/latest)
-<img width="1728" height="1117" alt="Screenshot 2026-12-20 at 13 58 02" src="https://github.com/user-attachments/assets/f2f9cd5b-33a1-4eb8-9bb8-a88bdd164b30" />
+<img width="1728" height="1117" alt="Screenshot 2026-12-20 at 13 59 23" src="https://github.com/user-attachments/assets/4efe29c4-dc25-495a-95f1-3ce851187f9e" />
 
 > ## 🎄 MetalHorizon X 4.0, the last update of 2026
 > **I am taking a break until next year.** Thank you for playing with MetalHorizon, and for your reports, your coffees and
