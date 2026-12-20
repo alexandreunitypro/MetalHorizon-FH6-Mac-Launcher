@@ -14,7 +14,7 @@ Pass or Steam And your own exe., on Apple silicon. One app, one button, 60 frame
 ## [⬇ Download the latest version](../../releases/latest)
 <img width="1728" height="1117" alt="Screenshot 2026-12-20 at 13 59 23" src="https://github.com/user-attachments/assets/4efe29c4-dc25-495a-95f1-3ce851187f9e" />
 
-> ## 🎄 MetalHorizon X 4.0, the last update of 2026
+> ## 🎄 MetalHorizon X 5.0, the last update of 2026
 > **I am taking a break until next year.** Thank you for playing with MetalHorizon, and for your reports, your coffees and
 > your stars: they brought it this far. **If it made your Mac a gaming machine, [leave a star ⭐](../../stargazers)**: that is
 > how other players find the project, and what takes it further. Merry Christmas, happy new year 2027, and beautiful roads
