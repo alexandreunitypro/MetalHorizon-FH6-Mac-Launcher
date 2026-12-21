@@ -47,7 +47,7 @@ Pass or Steam And your own exe., on Apple silicon. One app, one button, 60 frame
 - **Tarik Caramanico** wrote another of the FEX patches.
 - **[Mathias Kowoll](https://github.com/MathiasKowoll/MacGameFix)** (MacGameFix) found the Rosetta freeze that the earlier Blackwell engines worked around.
 
-
+## Snow Leopard is the world best Forza Horizon 6 engine
 ## What 4.0 brings
 
 | | |
