@@ -36,14 +36,14 @@ starts it. The same button always knows the next step.
 <br><br>
 </div>
 
-**Xbox and Game Pass.** Downloaded from Xbox's own servers, with your own licence. If the network drops, the download picks up
-where it stopped.
-
-**Steam.** Steam opens, you sign in, you play. Just like on a PC.
-
-**Already on your disk.** Choose the game's program. MetalHorizon checks the copy down to its last file.<sup>2</sup>
-
-**Everything that is yours.** Online races, cloud saves, add-ons, VIP and Car Pass come with you.
+- **Xbox and Microsoft Store.** Sign in on Microsoft's own page, download, play.
+- **PC Game Pass and Ultimate.** The same path. Your plan gives the licence at each start.
+- **Steam.** Steam opens, you sign in, you play. Just like on a PC.
+- **A copy already on your disk.** Choose the game's program and MetalHorizon checks it down to its last file.<sup>2</sup>
+- **Two games.** Forza Horizon 6 and Forza Horizon 5<sup>5</sup>, side by side. Each keeps its own folder, saves and settings.
+- **Everything that is yours.** Online races, cloud saves, add-ons, VIP, Car Pass and your profile picture.
+- **Another player on your Mac.** One account owns the game, another one plays with its own gamertag, friends and saves. Xbox edition.
+- **Always up to date.** MetalHorizon tells you when the Xbox copy needs an update, and downloads only what changed.
 
 <br>
 
@@ -60,42 +60,117 @@ Direct3D 12 games.
 
 </div>
 
-<br>
-
-## Take the wheel. Or the controller.
-
-**Your controller, your way.** More than 600 models known by name. Tune every stick, trigger and button, and feel the change in the
-race at once.
-
-**Feel the road.** DualSense triggers that harden as the brakes bite. The game's sound, in the motors.
-
-**Racing wheels.** Steering, pedals and buttons. Force feedback on Logitech G25, G27 and G29, and on bases that use the standard
-protocol.<sup>4</sup>
-
-<br>
-
-## The Paddock. Everything around the race.
-
-**Telemetry.** Speed, revs, G forces and tyres. In a window, over the game, or on your phone. Compare two laps metre by metre, and
-listen to a race engineer while you drive.
-
-**Captures.** The last minutes are always ready. Landed the jump? Save it with one button, sound included.
-
-**Online.** See your network as other players see it, and what to change so the convoy forms.
-
-**Files and saves.** Your progress is copied before a game when it has changed. Move the game to another disk without downloading it
-again.
-
-**Performance.** After each race: your frames, your worst moments, and what a setting really costs on your Mac.
+- **One engine for every edition.** What gets better for Xbox gets better for Steam.
+- **MetalFX.** Upscaling and frame generation, from the game's own video settings.
+- **HDR.** Highlights that go above white, on a screen that can show them.
+- **Surround sound.** The game's mix, on the Mac's speakers and headphones.
+- **Ray tracing.** Available on M3 and later. It costs many frames, so it is your choice.
+- **Frame cap and performance HUD.** Hold a steady rate. Watch it live.
+- **A backup, one click away.** Vulkan can draw the game if D3DMetal ever stops.
+- **Beta engine.** Try the next engine early. Turn it off, and the usual one is back at once.
 
 <br>
 
 ## The Doctor is in.
 
-A game should start. When it doesn't, the Doctor looks at your Mac, the engine, the network and the game itself. It repairs what
-it safely can, and explains the rest in plain words. Got a code on screen? Type it in.
+A game should start. When it doesn't, the Doctor looks at your Mac, the engine, the network and the game itself.
 
-MetalHorizon also updates itself, and keeps your settings, your sign-in and your game.
+- **More than 600 problems recognised.** It looks before and after each game, repairs what it safely can and explains the rest.
+- **Type a code.** The game shows an error? Enter it and read what it means.
+- **A second chance.** A game that fails to start is started again once, by itself.
+- **It remembers.** Everything repaired is listed, with the reason.
+- **Your own copy, examined.** Every file, even every byte. What is damaged comes back from your original.
+- **Xbox sign-in, renewed.** One click when the game refuses an account that used to work.
+
+<br>
+
+## Take the wheel. Or the controller.
+
+- **More than 600 controllers known by name.** Xbox, PlayStation, Switch Pro, 8BitDo and others, on USB or Bluetooth.
+- **Every control is yours.** Buttons, paddles, triggers, dead zones and curves, for each game and each controller. Changes are in the
+  race at once.
+- **Racing wheels.** Steering, pedals and buttons. Force feedback on Logitech G25, G27 and G29, and on bases that use the standard
+  protocol.<sup>4</sup>
+- **Feel the road.** DualSense triggers that harden as the brakes bite, tremble when the wheels spin and kick at each gear.
+- **Sound in your hands.** Landings, hits and gear changes, felt in the motors.
+- **Quick menu.** A ring of eight actions over the race: a photo, the music, the volume, the last moments.
+- **A second layer.** Hold one button, and all the others do something else.
+- **Motion steering.** Lean the controller to turn.
+- **One-handed driving.** Ready-made profiles for the left or the right hand.
+- **Worn sticks, corrected.** A stick that no longer comes back to the middle drives straight again.
+- **Sequences.** Record a few presses, replay them with one button.
+- **The Mac from the sofa.** Move the pointer, type on an on-screen keyboard, or dictate. Your voice stays on your Mac.
+- **Profiles.** Name them, copy them, share them as files.
+- **Light bar and DSX.** Choose your colour, use it as a rev counter, or let DSX mods drive it.
+- **Battery.** A look at the menu bar is enough.
+
+<br>
+
+## Telemetry. Read the race.
+
+- **A live dashboard.** Speed, revs, gears, G forces and tyres, in a window or over the game.
+- **On your phone.** Scan a code. It becomes a dashboard, with buttons for photos, clips and music.
+- **Every lap, compared.** Two laps of the same road, metre by metre, on the map.
+- **A race engineer in your ear.** Lap times, gaps, places, hot tyres and fuel, said aloud while you drive.
+- **Tune with confidence.** A first tune for your car, then what to change from the way you drive.
+- **Sprints, timed by themselves.** Stop, accelerate, and read your time.
+- **Your records.** Distance, top speed and best times for each car.
+- **On your stream.** The same dashboard over your picture in OBS.
+- **For your rig.** Pass the data on to SimHub, a motion seat or another app.
+
+<br>
+
+## Captures and picture. Keep the moment.
+
+- **The last moments, always ready.** Up to five minutes. Landed the jump? Save it with one button, sound included.
+- **Photos and recordings.** From a controller, the keyboard or your phone.
+- **Easy on the game.** The Mac's media engine does the compression.
+- **Your own look.** Sharpness, light, colour and ready-made styles for night, snow and low sun. Compare before and after. With Vulkan.
+
+<br>
+
+## Online. Together, faster.
+
+- **Check your connection.** In five seconds, see your NAT type, delay and steadiness, and what to change so the convoy forms.
+- **Open the way.** MetalHorizon can open the game's port on your router, and closes it when you quit.
+- **Xbox status.** Know when the trouble is on their side.
+- **Season countdown.** See when the Festival Playlist changes, with a reminder the evening before.
+
+<br>
+
+## Files and saves. Safe and in order.
+
+- **Your progress, copied.** Before each game when it has changed. The last thirty copies are kept, and one click puts one back.
+- **Downloads that don't give up.** A cut in the network? The Xbox download picks up where it stopped.
+- **Download at night.** Choose two hours. The Mac stays awake until it is done.
+- **Move the game to another disk.** No second download. Every file is read back and compared.
+- **Every extension in one place.** Cars, passes and expansions, with their price in their own store.
+- **See what takes space.** The game, shaders, saves and clips, each with its size.
+
+<br>
+
+## Performance. Know your Mac.
+
+- **After each game.** Your frames, your worst moments, your hitches, and what caused them.
+- **Compare two games.** See what a setting really costs on your Mac.
+- **What else is running.** Find the apps that hold memory while you play.
+- **Time played.** Your last twelve weeks, and a reminder to take a break if you want one.
+- **S-MODE.** Spare memory turned into speed. Coming in a future version.
+
+<br>
+
+## Made for Mac. In every detail.
+
+- **It updates itself.** The app and its engine, with your settings, sign-in and game kept.
+- **Liquid Glass.** Every button, slider and menu.
+- **34 languages.** Choose one, whatever language your Mac uses.
+- **Menu bar.** Start the game, or check the controller and the season.
+- **Shortcuts and Stream Deck.** Simple links start a game, open a page or take a photo.
+- **Steam for Mac.** Have CrossOver? MetalHorizon sets up NotProton so that the Mac's own Steam runs the game.
+- **Works with AI assistants.** An assistant such as Claude can diagnose your last game, and change settings with your agreement.
+- **Reports in one click.** Rate a game or send a problem. You choose what leaves your Mac.
+- **A guided tour.** Every feature, one at a time.
+- **Winter.** Snow on the glass, from December 1 to 25.
 
 <br>
 
