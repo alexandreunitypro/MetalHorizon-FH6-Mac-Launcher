@@ -2,7 +2,7 @@
 
 # MetalHorizon X
 
-**[Download for Mac](../../releases/latest)** &nbsp;·&nbsp; [Get started](#get-started) &nbsp;·&nbsp; [Get help](../../issues)
+**[Download for Mac](../../releases/latest)** &nbsp;·&nbsp; **[☕ Buy me a coffee](https://buymeacoffee.com/zaidalexandre)** &nbsp;·&nbsp; [Get started](#get-started) &nbsp;·&nbsp; [Get help](../../issues)
 
 <br>
 
