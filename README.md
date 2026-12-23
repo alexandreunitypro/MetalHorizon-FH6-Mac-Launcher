@@ -2,11 +2,6 @@
 
 # MetalHorizon X
 
-### Forza Horizon. At home on Mac.
-
-Your own copy of the game, from Xbox, Game Pass or Steam.<br>
-On Apple silicon. With one button.
-
 **[Download for Mac](../../releases/latest)** &nbsp;·&nbsp; [Get started](#get-started) &nbsp;·&nbsp; [Get help](../../issues)
 
 <br>
