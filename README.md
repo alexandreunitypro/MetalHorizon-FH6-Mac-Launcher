@@ -185,7 +185,7 @@ bypassed.
 | | |
 |---|---|
 | **Mac** | Apple silicon, M1 or later |
-| **System** | macOS 27 or later. We recommend macOS 27.3 |
+| **System** | macOS 27.3 or later. We recommend macOS 27.3.1 |
 | **Memory** | 16 GB. 24 GB or more recommended |
 | **Storage** | About 175 GB free for Forza Horizon 6 |
 | **Game** | Your own copy of Forza Horizon 6. Forza Horizon 5 support is experimental<sup>5</sup> |
