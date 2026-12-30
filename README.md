@@ -27,7 +27,8 @@ starts it. The same button always knows the next step.
 
 <div align="center">
 <br>
-<img width="1728" alt="The MetalHorizon window on macOS, ready to play" src="https://github.com/user-attachments/assets/4efe29c4-dc25-495a-95f1-3ce851187f9e" />
+<img width="1728" height="1117" alt="Screenshot 2026-12-30 at 19 37 13" src="https://github.com/user-attachments/assets/6462aef4-73d1-4bd1-911a-d76ac44bc18d" />
+
 <br><br>
 </div>
 
